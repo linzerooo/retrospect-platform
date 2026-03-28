@@ -1,0 +1,1553 @@
+openapi: 3.0.3
+info:
+  title: RetroSpect API
+  description: REST API платформы проведения ретроспектив с геймификацией и графовым анализом
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:5000/api
+    description: Локальный сервер
+
+tags:
+  - name: Auth
+    description: Аутентификация и авторизация
+  - name: Users
+    description: Пользователи
+  - name: Teams
+    description: Команды
+  - name: Retros
+    description: Ретроспективы
+  - name: Gamification
+    description: Достижения, челленджи, лидерборды
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT токен в заголовке Authorization
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "Validation failed"
+        errors:
+          type: array
+          items: { type: string }
+
+    # --- Auth ---
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email: { type: string, format: email, example: "user@example.com" }
+        password: { type: string, format: password, minLength: 6 }
+        name: { type: string, example: "Иван Иванов" }
+        avatar: { type: string, format: uri }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string }
+        newPassword: { type: string, minLength: 6 }
+    RefreshTokenRequest:
+      type: object
+      properties:
+        refreshToken: { type: string }
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserPublic'
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, description: "Секунды до истечения" }
+
+    # --- User ---
+    UserPublic:
+      type: object
+      properties:
+        _id: { type: string, example: "507f1f77bcf86cd799439011" }
+        email: { type: string }
+        name: { type: string }
+        avatar: { type: string }
+        role: { type: array, items: { type: string, enum: [user, facilitator, admin] } }
+        teamIds: { type: array, items: { type: string } }
+        stats: { $ref: '#/components/schemas/UserStats' }
+        settings: { $ref: '#/components/schemas/UserSettings' }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time, nullable: true }
+    UserStats:
+      type: object
+      properties:
+        level: { type: integer }
+        xp: { type: integer }
+        badges: { type: array, items: { type: string } }
+        retrospectivesCount: { type: integer }
+        cardsCreated: { type: integer }
+        votesReceived: { type: integer }
+        connectionsCreated: { type: integer }
+    UserSettings:
+      type: object
+      properties:
+        emailNotifications: { type: boolean }
+        anonymousByDefault: { type: boolean }
+        theme: { type: string, enum: [light, dark, system] }
+    UserUpdateRequest:
+      type: object
+      properties:
+        name: { type: string }
+        avatar: { type: string }
+        settings: { $ref: '#/components/schemas/UserSettings' }
+
+    # --- Team ---
+    Team:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        ownerId: { type: string }
+        memberIds: { type: array, items: { type: string } }
+        settings:
+          type: object
+          properties:
+            defaultTemplate: { type: string, enum: [starfish, "4l", start-stop-continue, sailboat, custom] }
+            gamificationEnabled: { type: boolean }
+            publicTeam: { type: boolean }
+        inviteCode: { type: string }
+        createdAt: { type: string, format: date-time }
+    TeamCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        settings: { type: object }
+    TeamUpdateRequest:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        settings: { type: object }
+    TeamJoinRequest:
+      type: object
+      required: [inviteCode]
+      properties:
+        inviteCode: { type: string }
+
+    # --- Retrospective ---
+    Retrospective:
+      type: object
+      properties:
+        _id: { type: string }
+        title: { type: string }
+        teamId: { type: string }
+        template: { type: string, enum: [starfish, "4l", start-stop-continue, sailboat, custom] }
+        status: { type: string, enum: [created, ideation, linking, voting, analysis, completed] }
+        createdBy: { type: string }
+        columns: { type: array, items: { $ref: '#/components/schemas/RetroColumn' } }
+        cards: { type: array, items: { $ref: '#/components/schemas/RetroCard' } }
+        graph: { $ref: '#/components/schemas/RetroGraph' }
+        actionItems: { type: array, items: { $ref: '#/components/schemas/ActionItem' } }
+        gamification: { type: object }
+        settings: { type: object }
+        completedAt: { type: string, format: date-time, nullable: true }
+        analysisResults: { type: object }
+        createdAt: { type: string, format: date-time }
+    RetroColumn:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        order: { type: integer }
+    RetroCard:
+      type: object
+      properties:
+        _id: { type: string }
+        text: { type: string }
+        columnId: { type: string }
+        authorId: { type: string, nullable: true }
+        authorAnonymousId: { type: string }
+        shfCategory: { type: string }
+        votes: { type: integer }
+        voters: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+    RetroGraph:
+      type: object
+      properties:
+        nodes: { type: array }
+        edges: { type: array }
+    ActionItem:
+      type: object
+      properties:
+        _id: { type: string }
+        text: { type: string }
+        assignedTo: { type: string, nullable: true }
+        dueDate: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [pending, in-progress, done, cancelled] }
+        linkedCardIds: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    RetroCreateRequest:
+      type: object
+      required: [title, teamId]
+      properties:
+        title: { type: string }
+        teamId: { type: string }
+        template: { type: string, enum: [starfish, "4l", start-stop-continue, sailboat, custom] }
+        settings: { type: object }
+    RetroUpdateRequest:
+      type: object
+      properties:
+        title: { type: string }
+        template: { type: string }
+        status: { type: string }
+        columns: { type: array }
+        settings: { type: object }
+    CardCreateRequest:
+      type: object
+      required: [text, columnId]
+      properties:
+        text: { type: string }
+        columnId: { type: string }
+        authorAnonymousId: { type: string }
+        shfCategory: { type: string }
+    CardUpdateRequest:
+      type: object
+      properties:
+        text: { type: string }
+        columnId: { type: string }
+    EdgeCreateRequest:
+      type: object
+      required: [sourceId, targetId]
+      properties:
+        sourceId: { type: string }
+        targetId: { type: string }
+    VoteRequest:
+      type: object
+      required: [cardId]
+      properties:
+        cardId: { type: string }
+    ActionItemCreateRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        assignedTo: { type: string }
+        dueDate: { type: string, format: date-time }
+        linkedCardIds: { type: array, items: { type: string } }
+    ActionItemUpdateRequest:
+      type: object
+      properties:
+        text: { type: string }
+        assignedTo: { type: string }
+        dueDate: { type: string }
+        status: { type: string, enum: [pending, in-progress, done, cancelled] }
+
+    # --- Achievement & Challenge ---
+    Achievement:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        condition: { type: object }
+        xpReward: { type: integer }
+        rarity: { type: string, enum: [common, uncommon, rare, epic, legendary] }
+    Challenge:
+      type: object
+      properties:
+        _id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        type: { type: string, enum: [individual, team] }
+        teamId: { type: string, nullable: true }
+        goal: { type: object }
+        reward: { type: object }
+        startDate: { type: string, format: date-time }
+        endDate: { type: string, format: date-time }
+        participants: { type: array, items: { type: string } }
+        status: { type: string, enum: [draft, active, completed, cancelled] }
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank: { type: integer }
+        userId: { type: string }
+        name: { type: string }
+        avatar: { type: string }
+        xp: { type: integer }
+        level: { type: integer }
+
+paths:
+  # ========== AUTH ==========
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400':
+          description: Неверные данные (email уже занят, слабый пароль)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход (JWT)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          description: Неверный email или пароль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Текущий пользователь
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Профиль текущего пользователя
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPublic' }
+        '401':
+          description: Токен отсутствует или недействителен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Успешный выход (клиент должен удалить токен)
+          content:
+            application/json:
+              schema: { type: object, properties: { message: { type: string } } }
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/refresh-token:
+    post:
+      tags: [Auth]
+      summary: Обновление токена
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+      responses:
+        '200':
+          description: Новые токены
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          description: Refresh token недействителен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Сброс пароля (отправка письма)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '200':
+          description: Письмо отправлено (или сообщение об успехе без реальной отправки)
+          content:
+            application/json:
+              schema: { type: object, properties: { message: { type: string } } }
+        '404':
+          description: Пользователь с таким email не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Новый пароль по токену из письма
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '200':
+          description: Пароль успешно изменён
+          content:
+            application/json:
+              schema: { type: object, properties: { message: { type: string } } }
+        '400':
+          description: Недействительный или истёкший токен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ========== USERS ==========
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Профиль пользователя
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Данные пользователя (без пароля)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPublic' }
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Users]
+      summary: Обновление профиля
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdateRequest' }
+      responses:
+        '200':
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPublic' }
+        '403':
+          description: Можно редактировать только свой профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/{id}/stats:
+    get:
+      tags: [Users]
+      summary: Статистика пользователя
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Объект stats
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserStats' }
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/{id}/achievements:
+    get:
+      tags: [Users]
+      summary: Достижения пользователя
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Список достижений (массив Achievement)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Achievement' }
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ========== TEAMS ==========
+  /teams:
+    get:
+      tags: [Teams]
+      summary: Список команд пользователя
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Массив команд
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Team' }
+    post:
+      tags: [Teams]
+      summary: Создать команду
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamCreateRequest' }
+      responses:
+        '201':
+          description: Команда создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}:
+    get:
+      tags: [Teams]
+      summary: Детали команды
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Объект команды
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '403':
+          description: Нет доступа к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Teams]
+      summary: Обновить команду
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamUpdateRequest' }
+      responses:
+        '200':
+          description: Команда обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '403':
+          description: Только владелец может редактировать
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Teams]
+      summary: Удалить команду (только владелец)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Команда удалена
+        '403':
+          description: Только владелец может удалить
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}/invite:
+    post:
+      tags: [Teams]
+      summary: Сгенерировать код приглашения
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Новый inviteCode
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inviteCode: { type: string }
+        '403':
+          description: Нет прав (владелец/фасилитатор)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/join:
+    post:
+      tags: [Teams]
+      summary: Вступить в команду по коду приглашения
+      description: Достаточно указать только код приглашения; команда определяется по нему.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamJoinRequest' }
+      responses:
+        '200':
+          description: Успешно присоединились к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '400':
+          description: Код приглашения обязателен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Неверный или истёкший код приглашения
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}/join:
+    post:
+      tags: [Teams]
+      summary: (Устаревший) Присоединиться по ID команды и коду
+      deprecated: true
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamJoinRequest' }
+      responses:
+        '200':
+          description: Успешно присоединились к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '400':
+          description: Неверный или истёкший код
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}/members/{userId}:
+    delete:
+      tags: [Teams]
+      summary: Удалить участника
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Участник удалён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Team' }
+        '403':
+          description: Только владелец может удалять участников
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда или пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}/retros:
+    get:
+      tags: [Teams]
+      summary: Список ретроспектив команды
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Массив ретроспектив
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /teams/{id}/analytics:
+    get:
+      tags: [Teams]
+      summary: Аналитика по команде
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Агрегированная аналитика (ретроспективы, активность, т.д.)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalRetros: { type: integer }
+                  completedRetros: { type: integer }
+                  totalCards: { type: integer }
+                  totalActions: { type: integer }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ========== RETROS ==========
+  /retros:
+    get:
+      tags: [Retros]
+      summary: Список ретроспектив (с фильтрами)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: teamId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [created, ideation, linking, voting, analysis, completed] }
+      responses:
+        '200':
+          description: Массив ретроспектив
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Retrospective' }
+    post:
+      tags: [Retros]
+      summary: Создать ретроспективу
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetroCreateRequest' }
+      responses:
+        '201':
+          description: Ретроспектива создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Нет доступа к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}:
+    get:
+      tags: [Retros]
+      summary: Получить ретроспективу
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Полные данные ретроспективы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Retros]
+      summary: Обновить ретроспективу
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetroUpdateRequest' }
+      responses:
+        '200':
+          description: Ретроспектива обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет прав на редактирование
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Retros]
+      summary: Удалить ретроспективу
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Ретроспектива удалена
+        '403':
+          description: Нет прав
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/cards:
+    post:
+      tags: [Retros]
+      summary: Добавить карточку
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardCreateRequest' }
+      responses:
+        '201':
+          description: Карточка добавлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/cards/{cardId}:
+    put:
+      tags: [Retros]
+      summary: Обновить карточку
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardUpdateRequest' }
+      responses:
+        '200':
+          description: Карточка обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или карточка не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Retros]
+      summary: Удалить карточку
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Карточка удалена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или карточка не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/edges:
+    post:
+      tags: [Retros]
+      summary: Создать связь (edge) между карточками
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EdgeCreateRequest' }
+      responses:
+        '201':
+          description: Связь создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/edges/{edgeId}:
+    delete:
+      tags: [Retros]
+      summary: Удалить связь
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: edgeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Связь удалена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или edge не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/vote:
+    post:
+      tags: [Retros]
+      summary: Проголосовать за карточку
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoteRequest' }
+      responses:
+        '200':
+          description: Голос учтён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '400':
+          description: Уже голосовал или превышен лимит голосов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или карточка не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/actions:
+    get:
+      tags: [Retros]
+      summary: Список action items
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Массив action items
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ActionItem' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    post:
+      tags: [Retros]
+      summary: Создать action item
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionItemCreateRequest' }
+      responses:
+        '201':
+          description: Action item создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/actions/{actionId}:
+    put:
+      tags: [Retros]
+      summary: Обновить action item (в т.ч. статус)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: actionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionItemUpdateRequest' }
+      responses:
+        '200':
+          description: Action item обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или action item не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Retros]
+      summary: Удалить action item
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: actionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Action item удалён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retrospective' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива или action item не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/analysis/root-causes:
+    get:
+      tags: [Retros]
+      summary: Топ корневых причин (графовый анализ)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Массив корневых причин
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/analysis/graph:
+    get:
+      tags: [Retros]
+      summary: Данные графа для D3.js
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Объект { nodes, edges } в формате для визуализации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RetroGraph' }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/analysis/stats:
+    get:
+      tags: [Retros]
+      summary: Статистика ретроспективы
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Статистика (карточки, голоса, связи, т.д.)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalCards: { type: integer }
+                  totalVotes: { type: integer }
+                  totalEdges: { type: integer }
+                  averagePathLength: { type: number }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /retros/{id}/export/pdf:
+    get:
+      tags: [Retros]
+      summary: Экспорт ретроспективы в PDF
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: PDF файл
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403':
+          description: Нет доступа
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Ретроспектива не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ========== GAMIFICATION ==========
+  /achievements:
+    get:
+      tags: [Gamification]
+      summary: Все достижения
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Список достижений
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Achievement' }
+
+  /challenges/active:
+    get:
+      tags: [Gamification]
+      summary: Активные челленджи
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Список активных челленджей
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Challenge' }
+
+  /challenges/{id}/join:
+    post:
+      tags: [Gamification]
+      summary: Присоединиться к челленджу
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успешно присоединились
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Challenge' }
+        '400':
+          description: Уже участник или челлендж не активен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Челлендж не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /challenges/{id}/progress:
+    get:
+      tags: [Gamification]
+      summary: Прогресс по челленджу
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Объект progress (по участникам/текущему пользователю)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  progress: { type: object }
+                  goal: { type: object }
+        '404':
+          description: Челлендж не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /leaderboard/global:
+    get:
+      tags: [Gamification]
+      summary: Глобальная таблица лидеров
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Массив записей лидерборда
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LeaderboardEntry' }
+
+  /leaderboard/team/{teamId}:
+    get:
+      tags: [Gamification]
+      summary: Командная таблица лидеров
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Массив записей по команде
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LeaderboardEntry' }
+        '403':
+          description: Нет доступа к команде
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /leaderboard/sprint:
+    get:
+      tags: [Gamification]
+      summary: Спринтовая таблица (последние 30 дней)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Массив записей за последние 30 дней
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LeaderboardEntry' }
