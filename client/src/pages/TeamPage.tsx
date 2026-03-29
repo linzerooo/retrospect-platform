@@ -190,12 +190,6 @@ export default function TeamPage() {
                     </Form.Item>
                   </Space>
                   <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                    <span>Связи</span>
-                    <Form.Item name={['timers', 'linking']} noStyle>
-                      <InputNumber min={1} max={120} />
-                    </Form.Item>
-                  </Space>
-                  <Space style={{ justifyContent: 'space-between', width: '100%' }}>
                     <span>Голосование</span>
                     <Form.Item name={['timers', 'voting']} noStyle>
                       <InputNumber min={1} max={120} />

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Card as AntCard, Input, Button, Space, Typography } from 'antd';
+import { Card as AntCard, Input, Button, Space, Typography, Tag } from 'antd';
 import { LikeOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import type { RetroCard } from '../../types';
 
@@ -25,6 +25,8 @@ export interface CardProps {
   linkingMode?: boolean;
   selected?: boolean;
   onConnectionClick?: () => void;
+  /** Переключить отбор карточки для RCA (этапы голосования / RCA) */
+  onToggleRca?: () => void;
 }
 
 const Card: React.FC<CardProps> = ({
@@ -39,6 +41,7 @@ const Card: React.FC<CardProps> = ({
   linkingMode,
   selected,
   onConnectionClick,
+  onToggleRca,
 }) => {
   const [editing, setEditing] = useState(openInEditMode);
   const [draftText, setDraftText] = useState(card.text);
@@ -150,6 +153,21 @@ const Card: React.FC<CardProps> = ({
               />
             )}
           </div>
+          {onToggleRca && (
+            <div style={{ marginTop: 8 }}>
+              {card.selectedForRca && <Tag color="gold">Выбрана для RCA</Tag>}
+              <Button
+                size="small"
+                type="link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleRca();
+                }}
+              >
+                {card.selectedForRca ? 'Убрать из RCA' : 'В RCA (макс. 2)'}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </AntCard>

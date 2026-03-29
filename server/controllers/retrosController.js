@@ -1,6 +1,7 @@
 const { Retrospective, Team } = require('../models');
 const mongoose = require('mongoose');
 const analyticsService = require('../services/analyticsService');
+const { getDefaultColumnsForTemplate } = require('../utils/templateColumns');
 
 async function getTeamAndRetro(teamId, retroId, userId) {
   const team = await Team.findById(teamId);

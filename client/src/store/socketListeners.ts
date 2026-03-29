@@ -4,7 +4,8 @@
  */
 
 import type { Socket } from 'socket.io-client';
-import type { Dispatch } from 'redux';
+import type { ThunkDispatch } from '@reduxjs/toolkit';
+import type { AnyAction } from 'redux';
 import { setConnected, setRetryCount, incrementRetryCount, setLastEvent } from './slices/socketSlice';
 import {
   setRetroState,
@@ -22,7 +23,20 @@ import {
   setRetroParticipants,
   setIdeationTimerMinutes,
   setCardToOpenInEditMode,
+  setCardsRcaSelection,
+  updateCardRcaSelection,
 } from './slices/retroSlice';
+import {
+  causeCreated,
+  causeUpdated,
+  causeDeleted,
+  linkCreated,
+  linkDeleted,
+  voteChanged,
+  ideaCreated,
+  ideaUpdated,
+  fetchRcaProblems,
+} from './slices/rcaSlice';
 import { setRootCauses, setGraphData } from './slices/analyticsSlice';
 import { setRoomUsers } from './slices/activeUsersSlice';
 import { showNotification } from './slices/uiSlice';
@@ -58,10 +72,13 @@ function normalizeRetroState(payload: Record<string, unknown>): Retrospective {
     completedAt: payload.completedAt as string | null | undefined,
     analysisResults: payload.analysisResults as Retrospective['analysisResults'],
     createdAt: (payload.createdAt as string) ?? new Date().toISOString(),
+    createdBy: payload.createdBy != null ? String(payload.createdBy) : undefined,
   };
 }
 
-export function registerSocketListeners(sock: Socket | null, api: { dispatch: Dispatch }): void {
+type AppThunkDispatch = ThunkDispatch<unknown, unknown, AnyAction>;
+
+export function registerSocketListeners(sock: Socket | null, api: { dispatch: AppThunkDispatch }): void {
   const store = api;
   if (!sock) return;
 
@@ -181,12 +198,85 @@ export function registerSocketListeners(sock: Socket | null, api: { dispatch: Di
     if (payload.stage === 'ideation' && payload.timerMinutes != null) {
       store.dispatch(setIdeationTimerMinutes(payload.timerMinutes));
     }
+    if (payload.stage === 'rca_phase' && payload.retroId) {
+      store.dispatch(fetchRcaProblems(payload.retroId));
+    }
   });
 
   sock.off('retro:completed');
   sock.on('retro:completed', (_payload: { retroId?: string; completedAt?: string }) => {
     store.dispatch(setLastEvent('retro:completed'));
     store.dispatch(setCompleted());
+  });
+
+  sock.off('rca:problems-selected');
+  sock.on('rca:problems-selected', (payload: { problemIds?: string[] }) => {
+    store.dispatch(setLastEvent('rca:problems-selected'));
+    store.dispatch(setCardsRcaSelection(payload.problemIds ?? []));
+  });
+
+  sock.off('rca:card-selection');
+  sock.on('rca:card-selection', (payload: { cardId?: string; selectedForRca?: boolean }) => {
+    store.dispatch(setLastEvent('rca:card-selection'));
+    if (payload.cardId != null && payload.selectedForRca != null) {
+      store.dispatch(updateCardRcaSelection({ cardId: payload.cardId, selectedForRca: payload.selectedForRca }));
+    }
+  });
+
+  sock.off('cause:created');
+  sock.on('cause:created', (payload: { cause?: import('../types').RcaCause }) => {
+    store.dispatch(setLastEvent('cause:created'));
+    if (payload.cause) store.dispatch(causeCreated({ cause: payload.cause }));
+  });
+
+  sock.off('cause:updated');
+  sock.on('cause:updated', (payload: { cause?: import('../types').RcaCause }) => {
+    store.dispatch(setLastEvent('cause:updated'));
+    if (payload.cause) store.dispatch(causeUpdated({ cause: payload.cause }));
+  });
+
+  sock.off('cause:deleted');
+  sock.on('cause:deleted', (payload: { causeId?: string }) => {
+    store.dispatch(setLastEvent('cause:deleted'));
+    if (payload.causeId) store.dispatch(causeDeleted({ causeId: payload.causeId }));
+  });
+
+  sock.off('link:created');
+  sock.on('link:created', (payload: { link?: import('../types').RcaCauseLink }) => {
+    store.dispatch(setLastEvent('link:created'));
+    if (payload.link) store.dispatch(linkCreated({ link: payload.link }));
+  });
+
+  sock.off('link:deleted');
+  sock.on('link:deleted', (payload: { linkId?: string }) => {
+    store.dispatch(setLastEvent('link:deleted'));
+    if (payload.linkId) store.dispatch(linkDeleted({ linkId: payload.linkId }));
+  });
+
+  sock.off('vote:changed');
+  sock.on(
+    'vote:changed',
+    (payload: {
+      causeId?: string;
+      voteSummary?: { up: number; down: number; byUser: Record<string, 1 | -1> };
+    }) => {
+      store.dispatch(setLastEvent('vote:changed'));
+      if (payload.causeId && payload.voteSummary) {
+        store.dispatch(voteChanged({ causeId: payload.causeId, voteSummary: payload.voteSummary }));
+      }
+    }
+  );
+
+  sock.off('idea:created');
+  sock.on('idea:created', (payload: { idea?: import('../types').RcaIdea }) => {
+    store.dispatch(setLastEvent('idea:created'));
+    if (payload.idea) store.dispatch(ideaCreated({ idea: payload.idea }));
+  });
+
+  sock.off('idea:updated');
+  sock.on('idea:updated', (payload: { idea?: import('../types').RcaIdea }) => {
+    store.dispatch(setLastEvent('idea:updated'));
+    if (payload.idea) store.dispatch(ideaUpdated({ idea: payload.idea }));
   });
 
   sock.off('error');

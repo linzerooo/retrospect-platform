@@ -5,6 +5,7 @@ export type RetroStatus =
   | 'ideation'
   | 'linking'
   | 'voting'
+  | 'rca_phase'
   | 'analysis'
   | 'completed';
 
@@ -29,6 +30,8 @@ export interface RetroCard {
   votes: number;
   voters: string[];
   createdAt: string;
+  /** До 2 карточек на ретро для фазы RCA */
+  selectedForRca?: boolean;
 }
 
 export interface GraphEdge {
@@ -113,6 +116,7 @@ export interface Retrospective {
   settings?: {
     anonymousVoting?: boolean;
     maxVotesPerUser?: number;
+    rcaMaxCauseVotesPerUser?: number;
     timers?: Record<string, unknown>;
     gamificationEnabled?: boolean;
   };
@@ -155,4 +159,56 @@ export interface Achievement {
   condition: { type: string; threshold: unknown; scope?: string };
   xpReward: number;
   rarity?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+}
+
+/** RCA: причина (узел графа) */
+export interface RcaCause {
+  _id: string;
+  retrospectiveId?: string;
+  problemCardId: string;
+  text: string;
+  depth?: number;
+  authorId?: string;
+  position: { x: number; y: number };
+  processArea?: string;
+  causeType?: string;
+  voteSummary?: { up: number; down: number; byUser: Record<string, 1 | -1> };
+  outDegree?: number;
+  isHub?: boolean;
+  hasIdeas?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RcaCauseLink {
+  _id: string;
+  retrospectiveId?: string;
+  fromCauseId: string;
+  toCauseId: string;
+  createdAt?: string;
+}
+
+export type RcaIdeaStatus = 'idea' | 'will_implement' | 'implemented' | 'rejected';
+
+export interface RcaIdea {
+  _id: string;
+  retrospectiveId?: string;
+  causeId: string;
+  text: string;
+  authorId?: string;
+  status: RcaIdeaStatus;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RcaProblemPayload {
+  card: { _id: string; text: string; columnId: string; selectedForRca?: boolean };
+  causes: RcaCause[];
+  links: RcaCauseLink[];
+  ideasByCause: Record<string, RcaIdea[]>;
+}
+
+export interface RcaProblemsResponse {
+  problems: RcaProblemPayload[];
+  voteSettings: { maxVotesPerUser: number; userVotesUsed: number };
 }

@@ -23,6 +23,7 @@ export interface BoardProps {
   onConnectionStart?: (cardId: string) => void;
   onConnectionEnd?: (cardId: string) => void;
   selectedForConnection?: string | null;
+  onToggleRcaCard?: (cardId: string) => void;
 }
 
 const Board: React.FC<BoardProps> = ({
@@ -43,6 +44,7 @@ const Board: React.FC<BoardProps> = ({
   onConnectionStart,
   onConnectionEnd,
   selectedForConnection,
+  onToggleRcaCard,
 }) => {
   const sortedColumns = [...columns].sort((a, b) => a.order - b.order);
   const isIdeation = stage === 'ideation';
@@ -88,6 +90,7 @@ const Board: React.FC<BoardProps> = ({
                           : () => onConnectionStart?.(c._id)
                         : undefined
                     }
+                    onToggleRca={onToggleRcaCard ? () => onToggleRcaCard(c._id) : undefined}
                   />
                 );
               })}

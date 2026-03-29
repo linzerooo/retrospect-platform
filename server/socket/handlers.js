@@ -3,7 +3,7 @@ const { Retrospective, Team, User } = require('../models');
 const xpService = require('../services/xpService');
 const { getDefaultColumnsForTemplate } = require('../utils/templateColumns');
 
-const VALID_STAGES = ['created', 'ideation', 'linking', 'voting', 'analysis', 'completed'];
+const VALID_STAGES = ['created', 'ideation', 'linking', 'voting', 'rca_phase', 'analysis', 'completed'];
 
 /** retroId -> Map(socketId -> userId) для рассылки списка участников. */
 const roomParticipants = new Map();
@@ -115,6 +115,7 @@ async function isFacilitator(retro, userId) {
 function toRetroState(retro) {
   return {
     retroId: retro._id.toString(),
+    teamId: retro.teamId ? retro.teamId.toString() : undefined,
     title: retro.title,
     status: retro.status,
     columns: retro.columns || [],
@@ -125,6 +126,8 @@ function toRetroState(retro) {
     analysisResults: retro.analysisResults || {},
     completedAt: retro.completedAt,
     createdAt: retro.createdAt,
+    createdBy: retro.createdBy ? retro.createdBy.toString() : undefined,
+    template: retro.template,
   };
 }
 

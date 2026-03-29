@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const retrosController = require('../controllers/retrosController');
+const rcaController = require('../controllers/rcaController');
 const authMiddleware = require('../middleware/auth');
 
 router.use(authMiddleware);
@@ -30,5 +31,18 @@ router.get('/:id/analysis/graph', retrosController.getGraph);
 router.get('/:id/analysis/stats', retrosController.getStats);
 
 router.get('/:id/export/pdf', retrosController.exportPdf);
+
+/** RCA (корневые причины) */
+router.post('/:id/rca/select-problems', rcaController.selectProblems);
+router.get('/:id/rca/problems', rcaController.getProblems);
+router.patch('/:id/rca/cards/:cardId/selection', rcaController.toggleCardRcaSelection);
+router.post('/:id/rca/causes', rcaController.createCause);
+router.put('/:id/rca/causes/:causeId', rcaController.updateCause);
+router.delete('/:id/rca/causes/:causeId', rcaController.deleteCause);
+router.post('/:id/rca/cause-links', rcaController.createCauseLink);
+router.delete('/:id/rca/cause-links/:linkId', rcaController.deleteCauseLink);
+router.post('/:id/rca/cause-votes', rcaController.setCauseVote);
+router.post('/:id/rca/ideas', rcaController.createIdea);
+router.put('/:id/rca/ideas/:ideaId', rcaController.updateIdea);
 
 module.exports = router;

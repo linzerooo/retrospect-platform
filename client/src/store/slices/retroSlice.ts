@@ -25,9 +25,11 @@ export interface RetroState {
     teamId: string;
     template: string;
     columns: RetroColumn[];
-    settings?: { maxVotesPerUser?: number; anonymousVoting?: boolean };
+    settings?: { maxVotesPerUser?: number; anonymousVoting?: boolean; rcaMaxCauseVotesPerUser?: number };
     completedAt?: string | null;
     createdAt?: string;
+    /** Создатель ретро — всегда фасилитатор для этой ретроспективы */
+    createdBy?: string;
   } | null;
   cards: RetroCard[];
   edges: GraphEdge[];
@@ -68,6 +70,7 @@ function retroToCurrent(r: Retrospective): RetroState['currentRetro'] {
         settings: r.settings,
         completedAt: r.completedAt,
         createdAt: r.createdAt,
+        createdBy: r.createdBy ? String(r.createdBy) : undefined,
       }
     : null;
 }
@@ -364,6 +367,16 @@ const retroSlice = createSlice({
     setCardToOpenInEditMode: (state, action: PayloadAction<string | null>) => {
       state.cardToOpenInEditMode = action.payload;
     },
+    setCardsRcaSelection: (state, action: PayloadAction<string[]>) => {
+      const ids = new Set(action.payload);
+      state.cards.forEach((c) => {
+        c.selectedForRca = ids.has(c._id);
+      });
+    },
+    updateCardRcaSelection: (state, action: PayloadAction<{ cardId: string; selectedForRca: boolean }>) => {
+      const card = state.cards.find((c) => c._id === action.payload.cardId);
+      if (card) card.selectedForRca = action.payload.selectedForRca;
+    },
     setActionItems: (state, action: PayloadAction<ActionItem[]>) => {
       state.actionItems = action.payload;
     },
@@ -444,7 +457,10 @@ const retroSlice = createSlice({
         state.cards = payload.cards ?? state.cards;
       })
       .addCase(changeStage.fulfilled, (state, { payload }) => {
-        if (state.currentRetro) state.currentRetro.status = payload.status;
+        state.currentRetro = retroToCurrent(payload);
+        state.cards = payload.cards ?? state.cards;
+        state.edges = Array.isArray(payload.graph?.edges) ? payload.graph.edges : state.edges;
+        state.actionItems = payload.actionItems ?? state.actionItems;
       })
       .addCase(addActionItem.fulfilled, (state, { payload }) => {
         state.actionItems = payload.actionItems ?? state.actionItems;
@@ -489,6 +505,8 @@ export const {
   setStage,
   setIdeationTimerMinutes,
   setCardToOpenInEditMode,
+  setCardsRcaSelection,
+  updateCardRcaSelection,
   setActionItems,
   addActionItemLocal,
   updateActionItemLocal,

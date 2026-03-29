@@ -6,6 +6,7 @@ import Board from '../components/board/Board';
 import GraphView from '../components/graph/GraphView';
 import Sidebar from '../components/retro/Sidebar';
 import ConnectionCreator from '../components/retro/ConnectionCreator';
+import RCAWorkspace from '../components/rca/RCAWorkspace';
 import type { Retrospective, RootCause } from '../types';
 import { useAppDispatch, useAppSelector } from '../hooks/redux';
 import {
@@ -21,7 +22,9 @@ import {
   addCardOptimistic,
   setIdeationTimerMinutes,
   setCardToOpenInEditMode,
+  updateCardRcaSelection,
 } from '../store/slices/retroSlice';
+import { clearRca } from '../store/slices/rcaSlice';
 import { showNotification } from '../store/slices/uiSlice';
 import { selectRootCauses, fetchRootCauses } from '../store/slices/analyticsSlice';
 import { selectUser, selectToken } from '../store/slices/authSlice';
@@ -38,6 +41,7 @@ import {
 } from '../store/socketMiddleware';
 import { addActionItem, updateActionItem } from '../store/slices/retroSlice';
 import { clearRoomUsers } from '../store/slices/activeUsersSlice';
+import * as rcaApi from '../services/rcaApi';
 
 const { Content } = Layout;
 const { Title, Text } = Typography;
@@ -45,8 +49,8 @@ const { Title, Text } = Typography;
 const STAGE_STEPS = [
   { key: 'created', title: 'Создана' },
   { key: 'ideation', title: 'Идеи' },
-  { key: 'linking', title: 'Связи' },
   { key: 'voting', title: 'Голосование' },
+  { key: 'rca_phase', title: 'RCA' },
   { key: 'analysis', title: 'Анализ' },
   { key: 'completed', title: 'Завершена' },
 ];
@@ -69,8 +73,8 @@ export default function RetroPage() {
   const [oneMinuteWarningShown, setOneMinuteWarningShown] = useState(false);
   const ideationTimerMinutes = useAppSelector(selectIdeationTimerMinutes);
   const cardToOpenInEditMode = useAppSelector(selectCardToOpenInEditMode);
-  const isFacilitator =
-    user?.role?.includes('facilitator') || user?.role?.includes('admin');
+  const isFacilitator = true;
+  
 
   useEffect(() => {
     if (currentRetro?.status === 'ideation' && ideationTimerMinutes != null) {
@@ -97,6 +101,7 @@ export default function RetroPage() {
     return () => {
       dispatch({ type: SOCKET_LEAVE_RETRO, payload: { retroId: id } });
       dispatch(clearRetro());
+      dispatch(clearRca());
       dispatch(clearRoomUsers());
     };
   }, [id, token, dispatch]);
@@ -119,6 +124,7 @@ export default function RetroPage() {
         settings: currentRetro.settings,
         completedAt: currentRetro.completedAt,
         createdAt: currentRetro.createdAt ?? '',
+        createdBy: currentRetro.createdBy,
       }
     : null;
 
@@ -194,6 +200,16 @@ export default function RetroPage() {
 
   const onStageChange = (stage: string) => {
     dispatch({ type: SOCKET_EMIT_STAGE_CHANGE, payload: { retroId: id, stage } });
+  };
+
+  const onToggleRcaCard = async (cardId: string) => {
+    if (!id) return;
+    try {
+      const res = await rcaApi.toggleCardRcaSelection(id, cardId);
+      if (res) dispatch(updateCardRcaSelection({ cardId: res.cardId, selectedForRca: res.selectedForRca }));
+    } catch {
+      /* handled by middleware */
+    }
   };
 
   const onComplete = () => {
@@ -281,6 +297,7 @@ export default function RetroPage() {
                   onConfirm={onConnectionEnd}
                   onCancel={onConnectionCancel}
                 />
+                {retro.status === 'rca_phase' && id && <RCAWorkspace retroId={id} />}
                 <Board
                   columns={retro.columns}
                   cards={retro.cards}
@@ -299,6 +316,7 @@ export default function RetroPage() {
                   onConnectionStart={onConnectionStart}
                   onConnectionEnd={onConnectionEnd}
                   selectedForConnection={connectionSourceId}
+                  onToggleRcaCard={(retro.status === 'voting' || retro.status === 'rca_phase') ? onToggleRcaCard : undefined}
                 />
                 {(retro.status === 'analysis' || retro.status === 'completed') && (
                   <div style={{ marginTop: 24 }}>

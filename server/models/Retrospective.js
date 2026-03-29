@@ -22,6 +22,8 @@ const cardSchema = new mongoose.Schema(
     shfCategory: { type: String, default: '' },
     votes: { type: Number, default: 0 },
     voters: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    /** Выбрана для фазы RCA (макс. 2 на ретро) */
+    selectedForRca: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
   },
   { _id: true }
@@ -65,6 +67,8 @@ const retrospectiveSettingsSchema = new mongoose.Schema(
     timers: { type: mongoose.Schema.Types.Mixed, default: {} },
     anonymousVoting: { type: Boolean, default: false },
     maxVotesPerUser: { type: Number, default: 5 },
+    /** Лимит голосов like/dislike по причинам RCA на участника за ретро */
+    rcaMaxCauseVotesPerUser: { type: Number, default: 5 },
     gamificationEnabled: { type: Boolean, default: true },
   },
   { _id: false }
@@ -103,7 +107,7 @@ const retrospectiveSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['created', 'ideation', 'linking', 'voting', 'analysis', 'completed'],
+      enum: ['created', 'ideation', 'linking', 'voting', 'rca_phase', 'analysis', 'completed'],
       default: 'created',
     },
     createdBy: {

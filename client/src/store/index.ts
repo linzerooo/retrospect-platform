@@ -8,6 +8,7 @@ import gamificationReducer from './slices/gamificationSlice';
 import uiReducer from './slices/uiSlice';
 import socketReducer from './slices/socketSlice';
 import activeUsersReducer from './slices/activeUsersSlice';
+import rcaReducer from './slices/rcaSlice';
 import socketMiddleware from './socketMiddleware';
 import errorMiddleware from './errorMiddleware';
 import { logout, setTokens } from './slices/authSlice';
@@ -22,6 +23,7 @@ export const store = configureStore({
   ui: uiReducer,
   socket: socketReducer,
   activeUsers: activeUsersReducer,
+  rca: rcaReducer,
   },
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(socketMiddleware, errorMiddleware),
 });
