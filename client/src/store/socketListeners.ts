@@ -29,12 +29,16 @@ import {
 import {
   causeCreated,
   causeUpdated,
+  causeCategoriesUpdated,
   causeDeleted,
   linkCreated,
   linkDeleted,
   voteChanged,
   ideaCreated,
   ideaUpdated,
+  categoryCreated,
+  categoryUpdated,
+  categoryDeleted,
   fetchRcaProblems,
 } from './slices/rcaSlice';
 import { setRootCauses, setGraphData } from './slices/analyticsSlice';
@@ -277,6 +281,32 @@ export function registerSocketListeners(sock: Socket | null, api: { dispatch: Ap
   sock.on('idea:updated', (payload: { idea?: import('../types').RcaIdea }) => {
     store.dispatch(setLastEvent('idea:updated'));
     if (payload.idea) store.dispatch(ideaUpdated({ idea: payload.idea }));
+  });
+
+  sock.off('category:created');
+  sock.on('category:created', (payload: { category?: import('../types').RcaCategory }) => {
+    store.dispatch(setLastEvent('category:created'));
+    if (payload.category) store.dispatch(categoryCreated({ category: payload.category }));
+  });
+
+  sock.off('category:updated');
+  sock.on('category:updated', (payload: { category?: import('../types').RcaCategory }) => {
+    store.dispatch(setLastEvent('category:updated'));
+    if (payload.category) store.dispatch(categoryUpdated({ category: payload.category }));
+  });
+
+  sock.off('category:deleted');
+  sock.on('category:deleted', (payload: { categoryId?: string }) => {
+    store.dispatch(setLastEvent('category:deleted'));
+    if (payload.categoryId) store.dispatch(categoryDeleted({ categoryId: payload.categoryId }));
+  });
+
+  sock.off('card:categories:updated');
+  sock.on('card:categories:updated', (payload: { causeId?: string; categoryIds?: string[] }) => {
+    store.dispatch(setLastEvent('card:categories:updated'));
+    if (payload.causeId) {
+      store.dispatch(causeCategoriesUpdated({ causeId: payload.causeId, categoryIds: payload.categoryIds ?? [] }));
+    }
   });
 
   sock.off('error');

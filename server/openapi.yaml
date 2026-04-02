@@ -160,7 +160,7 @@ components:
         title: { type: string }
         teamId: { type: string }
         template: { type: string, enum: [starfish, "4l", start-stop-continue, sailboat, custom] }
-        status: { type: string, enum: [created, ideation, linking, voting, analysis, completed] }
+        status: { type: string, enum: [created, ideation, linking, rca_phase, analysis, completed] }
         createdBy: { type: string }
         columns: { type: array, items: { $ref: '#/components/schemas/RetroColumn' } }
         cards: { type: array, items: { $ref: '#/components/schemas/RetroCard' } }
@@ -850,7 +850,7 @@ paths:
           schema: { type: string }
         - name: status
           in: query
-          schema: { type: string, enum: [created, ideation, linking, voting, analysis, completed] }
+          schema: { type: string, enum: [created, ideation, linking, rca_phase, analysis, completed] }
       responses:
         '200':
           description: Массив ретроспектив

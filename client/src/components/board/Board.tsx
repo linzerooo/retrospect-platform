@@ -74,7 +74,7 @@ const Board: React.FC<BoardProps> = ({
                   <Card
                     key={c._id}
                     card={c}
-                    canVote={stage === 'voting' && userVotesUsed < maxVotesPerUser}
+                    canVote={false}
                     hasVoted={c.voters?.length > 0}
                     onVote={() => onVote(c._id)}
                     onUpdate={onCardUpdate ? (text) => onCardUpdate(c._id, text) : undefined}

@@ -1,9 +1,10 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { api } from '../../services/api';
-import type { RcaCause, RcaCauseLink, RcaIdea, RcaProblemPayload, RcaProblemsResponse } from '../../types';
+import type { RcaCause, RcaCauseLink, RcaIdea, RcaProblemPayload, RcaProblemsResponse, RcaCategory } from '../../types';
 
 export interface RcaState {
   problems: RcaProblemPayload[];
+  categories: RcaCategory[];
   voteSettings: { maxVotesPerUser: number; userVotesUsed: number } | null;
   loading: boolean;
   error: string | null;
@@ -11,6 +12,7 @@ export interface RcaState {
 
 const initialState: RcaState = {
   problems: [],
+  categories: [],
   voteSettings: null,
   loading: false,
   error: null,
@@ -40,6 +42,7 @@ const rcaSlice = createSlice({
     clearRca: () => initialState,
     setRcaProblems: (state, action: PayloadAction<RcaProblemsResponse>) => {
       state.problems = action.payload.problems ?? [];
+      state.categories = action.payload.categories ?? state.categories;
       state.voteSettings = action.payload.voteSettings ?? null;
     },
     causeCreated: (state, action: PayloadAction<{ cause: RcaCause }>) => {
@@ -66,6 +69,13 @@ const rcaSlice = createSlice({
         state.problems[idx].causes[ci] = { ...prev, ...c };
       }
     },
+    causeCategoriesUpdated: (state, action: PayloadAction<{ causeId: string; categoryIds: string[] }>) => {
+      const { causeId, categoryIds } = action.payload;
+      state.problems.forEach((p) => {
+        const cause = p.causes.find((c) => c._id === causeId);
+        if (cause) cause.categoryIds = categoryIds;
+      });
+    },
     causeDeleted: (state, action: PayloadAction<{ causeId: string }>) => {
       const id = action.payload.causeId;
       state.problems.forEach((p) => {
@@ -79,9 +89,12 @@ const rcaSlice = createSlice({
     linkCreated: (state, action: PayloadAction<{ link: RcaCauseLink }>) => {
       const link = action.payload.link;
       const fromId = link.fromCauseId;
+      const toId = link.toCauseId;
       state.problems.forEach((p) => {
-        const hasFrom = p.causes.some((c) => c._id === fromId);
-        if (!hasFrom) return;
+        const rootId = `problem-${p.card._id}`;
+        const hasFrom = p.causes.some((c) => c._id === fromId) || fromId === rootId;
+        const hasTo = p.causes.some((c) => c._id === toId) || toId === rootId;
+        if (!hasFrom || !hasTo) return;
         if (!p.links.some((l) => l._id === link._id)) {
           p.links.push(link);
         }
@@ -144,6 +157,26 @@ const rcaSlice = createSlice({
         if (j !== -1) arr[j] = idea;
       });
     },
+    categoryCreated: (state, action: PayloadAction<{ category: RcaCategory }>) => {
+      if (!state.categories.some((c) => c.id === action.payload.category.id)) {
+        state.categories.push(action.payload.category);
+      }
+      state.categories.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+    },
+    categoryUpdated: (state, action: PayloadAction<{ category: RcaCategory }>) => {
+      const idx = state.categories.findIndex((c) => c.id === action.payload.category.id);
+      if (idx === -1) state.categories.push(action.payload.category);
+      else state.categories[idx] = action.payload.category;
+      state.categories.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+    },
+    categoryDeleted: (state, action: PayloadAction<{ categoryId: string }>) => {
+      state.categories = state.categories.filter((c) => c.id !== action.payload.categoryId);
+      state.problems.forEach((p) => {
+        p.causes.forEach((cause) => {
+          cause.categoryIds = (cause.categoryIds || []).filter((id) => id !== action.payload.categoryId);
+        });
+      });
+    },
   },
   extraReducers: (b) => {
     b.addCase(fetchRcaProblems.pending, (s) => {
@@ -153,6 +186,7 @@ const rcaSlice = createSlice({
       .addCase(fetchRcaProblems.fulfilled, (s, { payload }) => {
         s.loading = false;
         s.problems = payload.problems ?? [];
+        s.categories = payload.categories ?? s.categories;
         s.voteSettings = payload.voteSettings ?? null;
       })
       .addCase(fetchRcaProblems.rejected, (s, { payload }) => {
@@ -167,15 +201,20 @@ export const {
   setRcaProblems,
   causeCreated,
   causeUpdated,
+  causeCategoriesUpdated,
   causeDeleted,
   linkCreated,
   linkDeleted,
   voteChanged,
   ideaCreated,
   ideaUpdated,
+  categoryCreated,
+  categoryUpdated,
+  categoryDeleted,
 } = rcaSlice.actions;
 
 export const selectRcaProblems = (state: { rca: RcaState }) => state.rca.problems;
+export const selectRcaCategories = (state: { rca: RcaState }) => state.rca.categories;
 export const selectRcaVoteSettings = (state: { rca: RcaState }) => state.rca.voteSettings;
 export const selectRcaLoading = (state: { rca: RcaState }) => state.rca.loading;
 

@@ -32,6 +32,8 @@ const causeSchema = new mongoose.Schema(
       x: { type: Number, default: 0 },
       y: { type: Number, default: 0 },
     },
+    /** Категории причины (id из retrospective.categories[]) */
+    categoryIds: { type: [String], default: [] },
     processArea: { type: String, enum: PROCESS_AREAS, default: 'other' },
     causeType: { type: String, enum: CAUSE_TYPES, default: 'other' },
   },

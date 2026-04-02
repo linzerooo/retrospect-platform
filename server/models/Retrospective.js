@@ -22,7 +22,7 @@ const cardSchema = new mongoose.Schema(
     shfCategory: { type: String, default: '' },
     votes: { type: Number, default: 0 },
     voters: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-    /** Выбрана для фазы RCA (макс. 2 на ретро) */
+    /** Выбрана как корневая карточка для RCA (одна на ретро) */
     selectedForRca: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
   },
@@ -33,6 +33,18 @@ const graphSchema = new mongoose.Schema(
   {
     nodes: { type: mongoose.Schema.Types.Mixed, default: [] },
     edges: { type: mongoose.Schema.Types.Mixed, default: [] },
+  },
+  { _id: false }
+);
+
+const categorySchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
+    color: { type: String, required: true, match: /^#([0-9a-fA-F]{6})$/ },
+    prompts: { type: [String], default: [] },
+    orderIndex: { type: Number, default: 0 },
+    isDefault: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -107,7 +119,7 @@ const retrospectiveSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['created', 'ideation', 'linking', 'voting', 'rca_phase', 'analysis', 'completed'],
+      enum: ['created', 'ideation', 'linking', 'rca_phase', 'analysis', 'completed'],
       default: 'created',
     },
     createdBy: {
@@ -120,6 +132,10 @@ const retrospectiveSchema = new mongoose.Schema(
     },
     cards: {
       type: [cardSchema],
+      default: [],
+    },
+    categories: {
+      type: [categorySchema],
       default: [],
     },
     graph: {

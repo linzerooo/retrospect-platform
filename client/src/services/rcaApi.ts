@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { RcaCause, RcaCauseLink, RcaIdea, RcaProblemsResponse, RcaIdeaStatus } from '../types';
+import type { RcaCause, RcaCauseLink, RcaIdea, RcaProblemsResponse, RcaIdeaStatus, RcaCategory } from '../types';
 
 export async function fetchRcaProblems(retroId: string) {
   return api.get<RcaProblemsResponse>(`/retros/${retroId}/rca/problems`);
@@ -18,6 +18,7 @@ export async function createCause(
     problemCardId: string;
     text: string;
     position?: { x: number; y: number };
+    categoryIds?: string[];
     processArea?: string;
     causeType?: string;
   }
@@ -28,7 +29,7 @@ export async function createCause(
 export async function updateCause(
   retroId: string,
   causeId: string,
-  body: Partial<Pick<RcaCause, 'text' | 'position' | 'depth' | 'processArea' | 'causeType'>>
+  body: Partial<Pick<RcaCause, 'text' | 'position' | 'depth' | 'processArea' | 'causeType' | 'categoryIds'>>
 ) {
   return api.put<RcaCause>(`/retros/${retroId}/rca/causes/${causeId}`, body);
 }
@@ -55,4 +56,27 @@ export async function createRcaIdea(retroId: string, causeId: string, text: stri
 
 export async function updateRcaIdea(retroId: string, ideaId: string, body: { text?: string; status?: RcaIdeaStatus }) {
   return api.put<RcaIdea>(`/retros/${retroId}/rca/ideas/${ideaId}`, body);
+}
+
+export async function getCategories(retroId: string) {
+  return api.get<RcaCategory[]>(`/retros/${retroId}/categories`);
+}
+
+export async function createCategory(
+  retroId: string,
+  body: { name: string; color: string; prompts?: string[]; orderIndex?: number }
+) {
+  return api.post<RcaCategory>(`/retros/${retroId}/categories`, body);
+}
+
+export async function updateCategory(
+  retroId: string,
+  categoryId: string,
+  body: Partial<Pick<RcaCategory, 'name' | 'color' | 'prompts' | 'orderIndex'>>
+) {
+  return api.put<RcaCategory>(`/retros/${retroId}/categories/${categoryId}`, body);
+}
+
+export async function deleteCategory(retroId: string, categoryId: string) {
+  return api.delete<{ ok: boolean }>(`/retros/${retroId}/categories/${categoryId}`);
 }

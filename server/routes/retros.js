@@ -35,10 +35,15 @@ router.get('/:id/export/pdf', retrosController.exportPdf);
 /** RCA (корневые причины) */
 router.post('/:id/rca/select-problems', rcaController.selectProblems);
 router.get('/:id/rca/problems', rcaController.getProblems);
+router.get('/:id/categories', rcaController.getCategories);
+router.post('/:id/categories', rcaController.createCategory);
+router.put('/:id/categories/:categoryId', rcaController.updateCategory);
+router.delete('/:id/categories/:categoryId', rcaController.deleteCategory);
 router.patch('/:id/rca/cards/:cardId/selection', rcaController.toggleCardRcaSelection);
 router.post('/:id/rca/causes', rcaController.createCause);
 router.put('/:id/rca/causes/:causeId', rcaController.updateCause);
 router.delete('/:id/rca/causes/:causeId', rcaController.deleteCause);
+router.post('/:id/rca/causes/:causeId/categories', rcaController.setCauseCategories);
 router.post('/:id/rca/cause-links', rcaController.createCauseLink);
 router.delete('/:id/rca/cause-links/:linkId', rcaController.deleteCauseLink);
 router.post('/:id/rca/cause-votes', rcaController.setCauseVote);

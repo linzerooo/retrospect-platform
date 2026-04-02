@@ -9,13 +9,11 @@ const causeLinkSchema = new mongoose.Schema(
       index: true,
     },
     fromCauseId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Cause',
+      type: String,
       required: true,
     },
     toCauseId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Cause',
+      type: String,
       required: true,
     },
   },

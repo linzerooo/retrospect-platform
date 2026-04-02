@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Retrospective, Team, User, Cause, CauseLink, CauseVote, RcaIdea } = require('../models');
+const { Retrospective, Team, Cause, CauseLink, CauseVote, RcaIdea } = require('../models');
 
 function roomName(retroId) {
   return `retro:${retroId}`;
@@ -36,12 +36,6 @@ async function ensureRetroMember(req, res, retroId) {
   return retro;
 }
 
-async function isFacilitator(retro, userId) {
-  if (retro.createdBy && retro.createdBy.toString() === userId) return true;
-  const user = await User.findById(userId).select('role').lean();
-  return user && Array.isArray(user.role) && (user.role.includes('facilitator') || user.role.includes('admin'));
-}
-
 function toPlain(doc) {
   if (!doc) return null;
   const o = doc.toObject ? doc.toObject() : doc;
@@ -54,6 +48,45 @@ function toPlain(doc) {
   return o;
 }
 
+function normalizePrompts(prompts) {
+  if (Array.isArray(prompts)) {
+    return prompts.map((x) => String(x).trim()).filter(Boolean);
+  }
+  if (typeof prompts === 'string') {
+    return prompts
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeCategoryIds(raw, validCategoryIds) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  raw.forEach((x) => {
+    const id = String(x);
+    if (validCategoryIds.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  });
+  return out;
+}
+
+function sortedCategories(retro) {
+  return [...(retro.categories || [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+}
+
+function isProblemNodeId(value) {
+  return typeof value === 'string' && value.startsWith('problem-') && mongoose.Types.ObjectId.isValid(value.slice(8));
+}
+
+function problemNodeId(problemCardId) {
+  return `problem-${String(problemCardId)}`;
+}
+
 /** POST /retros/:id/rca/select-problems */
 async function selectProblems(req, res) {
   try {
@@ -62,15 +95,10 @@ async function selectProblems(req, res) {
     const retro = await ensureRetroMember(req, res, id);
     if (!retro) return;
 
-    const can = await isFacilitator(retro, req.user.id);
-    if (!can) {
-      return res.status(403).json({ message: 'Only facilitator can select RCA problems', errors: [] });
-    }
-
     const { problemIds } = req.body || {};
     const ids = Array.isArray(problemIds) ? problemIds.map((x) => String(x)) : [];
-    if (ids.length > 2) {
-      return res.status(400).json({ message: 'At most 2 problems can be selected for RCA', errors: [] });
+    if (ids.length > 1) {
+      return res.status(400).json({ message: 'Only 1 problem can be selected for RCA', errors: [] });
     }
 
     const cardIdSet = new Set((retro.cards || []).map((c) => c._id.toString()));
@@ -102,11 +130,12 @@ async function selectProblems(req, res) {
 async function buildProblemPayload(retro, problemCard) {
   const retroId = retro._id;
   const problemCardId = problemCard._id;
+  const rootNodeId = problemNodeId(problemCardId);
   const causes = await Cause.find({ retrospectiveId: retroId, problemCardId }).lean();
-  const causeIds = causes.map((c) => c._id);
+  const causeIds = causes.map((c) => c._id.toString());
   const links = await CauseLink.find({
     retrospectiveId: retroId,
-    $or: [{ fromCauseId: { $in: causeIds } }, { toCauseId: { $in: causeIds } }],
+    $or: [{ fromCauseId: { $in: [...causeIds, rootNodeId] } }, { toCauseId: { $in: [...causeIds, rootNodeId] } }],
   }).lean();
   const votes = await CauseVote.find({ retrospectiveId: retroId, causeId: { $in: causeIds } }).lean();
   const ideas = await RcaIdea.find({ retrospectiveId: retroId, causeId: { $in: causeIds } }).lean();
@@ -142,6 +171,7 @@ async function buildProblemPayload(retro, problemCard) {
     },
     causes: causes.map((c) => ({
       ...toPlain(c),
+      categoryIds: Array.isArray(c.categoryIds) ? c.categoryIds : [],
       voteSummary: voteAgg[c._id.toString()] || { up: 0, down: 0, byUser: {} },
       outDegree: outDegree[c._id.toString()] || 0,
       isHub: (outDegree[c._id.toString()] || 0) >= 2,
@@ -173,6 +203,7 @@ async function getProblems(req, res) {
 
     return res.status(200).json({
       problems,
+      categories: sortedCategories(retro),
       voteSettings: { maxVotesPerUser: maxVotes, userVotesUsed: userVoteCount },
     });
   } catch (err) {
@@ -191,7 +222,7 @@ async function createCause(req, res) {
       return res.status(400).json({ message: 'RCA is only allowed in rca_phase', errors: [] });
     }
 
-    const { problemCardId, text, position, depth, processArea, causeType } = req.body || {};
+    const { problemCardId, text, position, depth, processArea, causeType, categoryIds } = req.body || {};
     if (!problemCardId || !text || !String(text).trim()) {
       return res.status(400).json({ message: 'problemCardId and text are required', errors: [] });
     }
@@ -200,6 +231,9 @@ async function createCause(req, res) {
       return res.status(400).json({ message: 'problemCardId must be a selected RCA problem card', errors: [] });
     }
 
+    const validCategoryIds = new Set((retro.categories || []).map((c) => String(c.id)));
+    const normalizedCategoryIds = normalizeCategoryIds(categoryIds, validCategoryIds);
+
     const doc = await Cause.create({
       retrospectiveId: retro._id,
       problemCardId,
@@ -207,6 +241,7 @@ async function createCause(req, res) {
       depth: Number.isFinite(depth) ? depth : 0,
       authorId: req.user.id,
       position: position && typeof position === 'object' ? { x: +position.x || 0, y: +position.y || 0 } : { x: 0, y: 0 },
+      categoryIds: normalizedCategoryIds,
       processArea: processArea || 'other',
       causeType: causeType || 'other',
     });
@@ -236,7 +271,7 @@ async function updateCause(req, res) {
     const c = await Cause.findOne({ _id: causeId, retrospectiveId: retro._id });
     if (!c) return res.status(404).json({ message: 'Cause not found', errors: [] });
 
-    const { text, position, depth, processArea, causeType } = req.body || {};
+    const { text, position, depth, processArea, causeType, categoryIds } = req.body || {};
     if (text !== undefined) c.text = String(text).trim();
     if (position && typeof position === 'object') {
       c.position = { x: +position.x || 0, y: +position.y || 0 };
@@ -244,10 +279,15 @@ async function updateCause(req, res) {
     if (depth !== undefined) c.depth = Number(depth);
     if (processArea !== undefined) c.processArea = processArea;
     if (causeType !== undefined) c.causeType = causeType;
+    if (categoryIds !== undefined) {
+      const validCategoryIds = new Set((retro.categories || []).map((cat) => String(cat.id)));
+      c.categoryIds = normalizeCategoryIds(categoryIds, validCategoryIds);
+    }
     await c.save();
 
     const plain = toPlain(c);
     broadcast(io, id, 'cause:updated', { cause: plain });
+    broadcast(io, id, 'card:categories:updated', { causeId: plain._id, categoryIds: plain.categoryIds || [] });
 
     return res.status(200).json(plain);
   } catch (err) {
@@ -267,7 +307,7 @@ async function deleteCause(req, res) {
     if (!c) return res.status(404).json({ message: 'Cause not found', errors: [] });
 
     await CauseLink.deleteMany({
-      $or: [{ fromCauseId: c._id }, { toCauseId: c._id }],
+      $or: [{ fromCauseId: c._id.toString() }, { toCauseId: c._id.toString() }],
     });
     await CauseVote.deleteMany({ causeId: c._id });
     await RcaIdea.deleteMany({ causeId: c._id });
@@ -294,23 +334,42 @@ async function createCauseLink(req, res) {
       return res.status(400).json({ message: 'fromCauseId and toCauseId are required and must differ', errors: [] });
     }
 
-    const [a, b] = await Promise.all([
-      Cause.findOne({ _id: fromCauseId, retrospectiveId: retro._id }),
-      Cause.findOne({ _id: toCauseId, retrospectiveId: retro._id }),
-    ]);
-    if (!a || !b) {
-      return res.status(400).json({ message: 'Both causes must belong to this retrospective', errors: [] });
+    const fromId = String(fromCauseId);
+    const toId = String(toCauseId);
+    const fromIsProblem = isProblemNodeId(fromId);
+    const toIsProblem = isProblemNodeId(toId);
+
+    if (fromIsProblem && toIsProblem) {
+      return res.status(400).json({ message: 'Cannot link problem root to itself', errors: [] });
     }
-    if (a.problemCardId.toString() !== b.problemCardId.toString()) {
-      return res.status(400).json({ message: 'Causes must belong to the same problem', errors: [] });
+
+    const [a, b] = await Promise.all([
+      fromIsProblem ? null : Cause.findOne({ _id: fromId, retrospectiveId: retro._id }),
+      toIsProblem ? null : Cause.findOne({ _id: toId, retrospectiveId: retro._id }),
+    ]);
+    if (!fromIsProblem && !a) {
+      return res.status(400).json({ message: 'fromCauseId must belong to this retrospective', errors: [] });
+    }
+    if (!toIsProblem && !b) {
+      return res.status(400).json({ message: 'toCauseId must belong to this retrospective', errors: [] });
+    }
+
+    const fromProblemCardId = fromIsProblem ? fromId.slice(8) : a.problemCardId.toString();
+    const toProblemCardId = toIsProblem ? toId.slice(8) : b.problemCardId.toString();
+    if (fromProblemCardId !== toProblemCardId) {
+      return res.status(400).json({ message: 'Links must stay within one RCA problem', errors: [] });
+    }
+    const hasCard = (retro.cards || []).some((c) => c._id.toString() === fromProblemCardId && c.selectedForRca);
+    if (!hasCard) {
+      return res.status(400).json({ message: 'Problem root is not selected for RCA', errors: [] });
     }
 
     let link;
     try {
       link = await CauseLink.create({
         retrospectiveId: retro._id,
-        fromCauseId,
-        toCauseId,
+        fromCauseId: fromId,
+        toCauseId: toId,
       });
     } catch (e) {
       if (e.code === 11000) {
@@ -460,7 +519,128 @@ async function updateIdea(req, res) {
   }
 }
 
-/** PATCH toggle selectedForRca on a card (max 2) — any member */
+/** GET /retros/:id/categories */
+async function getCategories(req, res) {
+  try {
+    const { id } = req.params;
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+    return res.status(200).json(sortedCategories(retro));
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
+/** POST /retros/:id/categories */
+async function createCategory(req, res) {
+  try {
+    const { id } = req.params;
+    const io = req.app.get('io');
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+
+    const { name, color, prompts, orderIndex } = req.body || {};
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ message: 'name is required', errors: [] });
+    }
+    const category = {
+      id: new mongoose.Types.ObjectId().toString(),
+      name: String(name).trim(),
+      color: typeof color === 'string' && /^#([0-9a-fA-F]{6})$/.test(color) ? color : '#8C8C8C',
+      prompts: normalizePrompts(prompts),
+      orderIndex: Number.isFinite(orderIndex) ? Number(orderIndex) : (retro.categories || []).length,
+      isDefault: false,
+    };
+    retro.categories = [...(retro.categories || []), category];
+    await retro.save();
+    broadcast(io, id, 'category:created', { category });
+    return res.status(201).json(category);
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
+/** PUT /retros/:id/categories/:categoryId */
+async function updateCategory(req, res) {
+  try {
+    const { id, categoryId } = req.params;
+    const io = req.app.get('io');
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+
+    const category = (retro.categories || []).find((c) => String(c.id) === String(categoryId));
+    if (!category) return res.status(404).json({ message: 'Category not found', errors: [] });
+
+    const { name, color, prompts, orderIndex } = req.body || {};
+    if (name !== undefined) category.name = String(name).trim();
+    if (color !== undefined && /^#([0-9a-fA-F]{6})$/.test(String(color))) category.color = String(color);
+    if (prompts !== undefined) category.prompts = normalizePrompts(prompts);
+    if (orderIndex !== undefined && Number.isFinite(orderIndex)) category.orderIndex = Number(orderIndex);
+    await retro.save();
+
+    const plain = {
+      id: String(category.id),
+      name: String(category.name),
+      color: String(category.color),
+      prompts: Array.isArray(category.prompts) ? category.prompts : [],
+      orderIndex: Number(category.orderIndex || 0),
+      isDefault: !!category.isDefault,
+    };
+    broadcast(io, id, 'category:updated', { category: plain });
+    return res.status(200).json(plain);
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
+/** DELETE /retros/:id/categories/:categoryId */
+async function deleteCategory(req, res) {
+  try {
+    const { id, categoryId } = req.params;
+    const io = req.app.get('io');
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+
+    const prevLen = (retro.categories || []).length;
+    retro.categories = (retro.categories || []).filter((c) => String(c.id) !== String(categoryId));
+    if (retro.categories.length === prevLen) {
+      return res.status(404).json({ message: 'Category not found', errors: [] });
+    }
+    await retro.save();
+    await Cause.updateMany(
+      { retrospectiveId: retro._id, categoryIds: String(categoryId) },
+      { $pull: { categoryIds: String(categoryId) } }
+    );
+
+    broadcast(io, id, 'category:deleted', { categoryId: String(categoryId) });
+    return res.status(200).json({ ok: true, categoryId: String(categoryId) });
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
+/** POST /retros/:id/rca/causes/:causeId/categories */
+async function setCauseCategories(req, res) {
+  try {
+    const { id, causeId } = req.params;
+    const io = req.app.get('io');
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+    const cause = await Cause.findOne({ _id: causeId, retrospectiveId: retro._id });
+    if (!cause) return res.status(404).json({ message: 'Cause not found', errors: [] });
+
+    const validCategoryIds = new Set((retro.categories || []).map((cat) => String(cat.id)));
+    cause.categoryIds = normalizeCategoryIds(req.body?.categoryIds, validCategoryIds);
+    await cause.save();
+
+    broadcast(io, id, 'card:categories:updated', { causeId: cause._id.toString(), categoryIds: cause.categoryIds || [] });
+    return res.status(200).json({ causeId: cause._id.toString(), categoryIds: cause.categoryIds || [] });
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
+/** PATCH toggle selectedForRca on a card (single selected card) — any member */
 async function toggleCardRcaSelection(req, res) {
   try {
     const { id, cardId } = req.params;
@@ -471,22 +651,36 @@ async function toggleCardRcaSelection(req, res) {
     const card = (retro.cards || []).find((c) => c._id.toString() === String(cardId));
     if (!card) return res.status(404).json({ message: 'Card not found', errors: [] });
 
-    const selectedCount = (retro.cards || []).filter((c) => c.selectedForRca).length;
-    if (!card.selectedForRca && selectedCount >= 2) {
-      return res.status(400).json({ message: 'At most 2 cards can be selected for RCA', errors: [] });
+    const nextSelected = !card.selectedForRca;
+    const changed = [];
+    if (nextSelected) {
+      for (const c of retro.cards || []) {
+        const cid = c._id.toString();
+        const shouldBeSelected = cid === card._id.toString();
+        if (!!c.selectedForRca !== shouldBeSelected) {
+          c.selectedForRca = shouldBeSelected;
+          changed.push({ cardId: cid, selectedForRca: shouldBeSelected });
+        }
+      }
+    } else {
+      card.selectedForRca = false;
+      changed.push({ cardId: card._id.toString(), selectedForRca: false });
     }
-
-    card.selectedForRca = !card.selectedForRca;
     await retro.save();
 
-    broadcast(io, id, 'rca:card-selection', {
-      cardId: card._id.toString(),
-      selectedForRca: card.selectedForRca,
+    changed.forEach((item) => {
+      broadcast(io, id, 'rca:card-selection', {
+        cardId: item.cardId,
+        selectedForRca: item.selectedForRca,
+      });
+    });
+    broadcast(io, id, 'rca:problems-selected', {
+      problemIds: (retro.cards || []).filter((c) => c.selectedForRca).map((c) => c._id.toString()),
     });
 
     return res.status(200).json({
       cardId: card._id.toString(),
-      selectedForRca: card.selectedForRca,
+      selectedForRca: !!card.selectedForRca,
     });
   } catch (err) {
     return res.status(500).json({ message: err.message || 'Server error', errors: [] });
@@ -496,6 +690,11 @@ async function toggleCardRcaSelection(req, res) {
 module.exports = {
   selectProblems,
   getProblems,
+  getCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
+  setCauseCategories,
   createCause,
   updateCause,
   deleteCause,

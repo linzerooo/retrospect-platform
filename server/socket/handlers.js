@@ -3,7 +3,7 @@ const { Retrospective, Team, User } = require('../models');
 const xpService = require('../services/xpService');
 const { getDefaultColumnsForTemplate } = require('../utils/templateColumns');
 
-const VALID_STAGES = ['created', 'ideation', 'linking', 'voting', 'rca_phase', 'analysis', 'completed'];
+const VALID_STAGES = ['created', 'ideation', 'linking', 'rca_phase', 'analysis', 'completed'];
 
 /** retroId -> Map(socketId -> userId) для рассылки списка участников. */
 const roomParticipants = new Map();
@@ -449,11 +449,6 @@ function registerHandlers(io, socket) {
         emitError(socket, allowed ? 'NOT_FOUND' : 'FORBIDDEN', allowed ? 'Retrospective not found' : 'Access denied', 'retro:stage-change');
         return;
       }
-      const canChange = await isFacilitator(retro, userId);
-      if (!canChange) {
-        emitError(socket, 'FORBIDDEN', 'Only facilitator can change stage', 'retro:stage-change');
-        return;
-      }
       const previousStage = retro.status;
       retro.status = stage;
       await retro.save();
@@ -482,11 +477,6 @@ function registerHandlers(io, socket) {
       const { retro, allowed } = await checkRetroAccess(retroId, userId);
       if (!retro || !allowed) {
         emitError(socket, allowed ? 'NOT_FOUND' : 'FORBIDDEN', allowed ? 'Retrospective not found' : 'Access denied', 'retro:complete');
-        return;
-      }
-      const canComplete = await isFacilitator(retro, userId);
-      if (!canComplete) {
-        emitError(socket, 'FORBIDDEN', 'Only facilitator can complete retrospective', 'retro:complete');
         return;
       }
       if (retro.status === 'completed') {

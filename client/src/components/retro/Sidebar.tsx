@@ -5,9 +5,9 @@ import {
   ForwardOutlined,
   ApartmentOutlined,
   BarChartOutlined,
-  LikeOutlined,
+  LeftOutlined,
+  RightOutlined,
 } from '@ant-design/icons';
-import VotingPanel from './VotingPanel';
 import RootCausesPanel from './RootCausesPanel';
 import ActionItemsList from './ActionItemsList';
 import Timer from './Timer';
@@ -32,7 +32,6 @@ export interface SidebarProps {
   onTimerEnd?: () => void;
   onExtendTimer?: () => void;
   onStageChange?: (stage: string) => void;
-  isFacilitator?: boolean;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -52,12 +51,29 @@ const Sidebar: React.FC<SidebarProps> = ({
   onTimerEnd,
   onExtendTimer,
   onStageChange,
-  isFacilitator = true,
 }) => {
-  console.log('isFacilitator', isFacilitator);
+  const [collapsed, setCollapsed] = React.useState(false);
+
   return (
-    <Sider width={280} style={{ background: '#fff', padding: 16 }}>
-      {stage === 'ideation' && timerSeconds > 0 && (
+    <Sider
+      width={280}
+      collapsedWidth={48}
+      collapsible
+      collapsed={collapsed}
+      trigger={null}
+      style={{ background: '#fff', padding: collapsed ? 8 : 16 }}
+    >
+      <div style={{ display: 'flex', justifyContent: collapsed ? 'center' : 'flex-end', marginBottom: collapsed ? 0 : 8 }}>
+        <Button
+          type="text"
+          size="small"
+          icon={collapsed ? <LeftOutlined /> : <RightOutlined />}
+          onClick={() => setCollapsed((v) => !v)}
+          aria-label={collapsed ? 'Развернуть боковую панель' : 'Свернуть боковую панель'}
+        />
+      </div>
+
+      {!collapsed && stage === 'ideation' && timerSeconds > 0 && (
         <div style={{ marginBottom: 16 }}>
           <div
             style={{
@@ -76,7 +92,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 onEnd={onTimerEnd}
               />
             </div>
-            {isFacilitator && onStageChange && (
+            {onStageChange && (
               <div
                 style={{
                   display: 'flex',
@@ -89,15 +105,15 @@ const Sidebar: React.FC<SidebarProps> = ({
                 <Button
                   type="primary"
                   block
-                  icon={<LikeOutlined />}
-                  onClick={() => onStageChange('voting')}
+                  icon={<ForwardOutlined />}
+                  onClick={() => onStageChange('linking')}
                 >
-                  К голосованию
+                  К связям
                 </Button>
               </div>
             )}
           </div>
-          {isFacilitator && onExtendTimer && onStageChange && (
+          {onExtendTimer && onStageChange && (
             <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
               <Button size="small" block onClick={onExtendTimer} icon={<PlusOutlined />}>
                 Продлить (+5 мин)
@@ -109,7 +125,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
       )}
-      {stage !== 'ideation' && timerSeconds > 0 && (
+      {!collapsed && stage !== 'ideation' && timerSeconds > 0 && (
         <div style={{ marginBottom: 16 }}>
           <Timer
             remainingSeconds={timerSeconds}
@@ -118,34 +134,16 @@ const Sidebar: React.FC<SidebarProps> = ({
           />
         </div>
       )}
-      {stage === 'linking' && isFacilitator && onStageChange && (
+      {!collapsed && stage === 'linking' && onStageChange && (
         <div style={{ marginBottom: 16 }}>
           <Space direction="vertical" style={{ width: '100%' }}>
-            <Button type="primary" block icon={<ForwardOutlined />} onClick={() => onStageChange('voting')}>
-              Перейти к голосованию
+            <Button type="primary" block icon={<ApartmentOutlined />} onClick={() => onStageChange('rca_phase')}>
+              Запустить RCA
             </Button>
           </Space>
         </div>
       )}
-      {stage === 'voting' && (
-        <div style={{ marginBottom: 16 }}>
-          <VotingPanel
-            topCards={topCards}
-            remainingVotes={remainingVotes}
-            maxVotes={maxVotes}
-            onVote={onVote}
-            votedCardIds={votedCardIds}
-          />
-          {isFacilitator && onStageChange && (
-            <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
-              <Button type="primary" block icon={<ApartmentOutlined />} onClick={() => onStageChange('rca_phase')}>
-                Фаза RCA (причины)
-              </Button>
-            </Space>
-          )}
-        </div>
-      )}
-      {stage === 'rca_phase' && isFacilitator && onStageChange && (
+      {!collapsed && stage === 'rca_phase' && onStageChange && (
         <div style={{ marginBottom: 16 }}>
           <Space direction="vertical" style={{ width: '100%' }}>
             <Button type="primary" block icon={<BarChartOutlined />} onClick={() => onStageChange('analysis')}>
@@ -154,7 +152,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           </Space>
         </div>
       )}
-      {(stage === 'analysis' || stage === 'completed') && rootCauses.length > 0 && (
+      {!collapsed && (stage === 'analysis' || stage === 'completed') && rootCauses.length > 0 && (
         <div style={{ marginBottom: 16 }}>
           <RootCausesPanel
             rootCauses={rootCauses}
@@ -163,12 +161,12 @@ const Sidebar: React.FC<SidebarProps> = ({
           />
         </div>
       )}
-      <div style={{ marginBottom: 16 }}>
+      {!collapsed && <div style={{ marginBottom: 16 }}>
         <ActionItemsList
           items={actionItems}
           onStatusChange={onActionStatusChange}
         />
-      </div>
+      </div>}
     </Sider>
   );
 };

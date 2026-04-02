@@ -49,7 +49,7 @@ const { Title, Text } = Typography;
 const STAGE_STEPS = [
   { key: 'created', title: 'Создана' },
   { key: 'ideation', title: 'Идеи' },
-  { key: 'voting', title: 'Голосование' },
+  { key: 'linking', title: 'Связи' },
   { key: 'rca_phase', title: 'RCA' },
   { key: 'analysis', title: 'Анализ' },
   { key: 'completed', title: 'Завершена' },
@@ -134,7 +134,7 @@ export default function RetroPage() {
 
   const isCreatedStage = retro.status === 'created';
 
-  const currentStepIndex = STAGE_STEPS.findIndex((s) => s.key === retro?.status) ?? 0;
+  const currentStepIndex = Math.max(0, STAGE_STEPS.findIndex((s) => s.key === retro?.status));
   const maxVotes = retro ? retro.settings?.maxVotesPerUser ?? 5 : 5;
   const topCards = retro ? [...retro.cards].sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)).slice(0, 10) : [];
   const cardTextById: Record<string, string> = {};
@@ -233,40 +233,32 @@ export default function RetroPage() {
 
             {isCreatedStage ? (
               <>
-                {!isFacilitator ? (
-                  <div style={{ marginBottom: 24, padding: 16, background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 8 }}>
-                    <Text>
-                      Ретроспектива создана. Отправьте ссылку участникам и нажмите кнопку ниже, когда все будут готовы.
-                    </Text>
-                    <Space size="middle" style={{ marginTop: 12 }}>
-                      <Button
-                        icon={<CopyOutlined />}
-                        onClick={() => {
-                          if (!id) return;
-                          const link = `${window.location.origin}/retros/${id}`;
-                          navigator.clipboard?.writeText(link).catch(() => {});
-                          alert('Ссылка скопирована: ' + link);
-                        }}
-                      >
-                        Скопировать ссылку
-                      </Button>
-                      <Button
-                        type="primary"
-                        size="large"
-                        icon={<PlayCircleOutlined />}
-                        onClick={() => onStageChange('ideation')}
-                      >
-                        Начать этап генерации идей
-                      </Button>
-                    </Space>
-                  </div>
-                ) : (
-                  <div style={{ marginBottom: 24 }}>
-                    <Text>
-                      Ретроспектива еще не началась. Ожидайте, когда фасилитатор запустит этап генерации идей.
-                    </Text>
-                  </div>
-                )}
+                <div style={{ marginBottom: 24, padding: 16, background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 8 }}>
+                  <Text>
+                    Ретроспектива создана. Отправьте ссылку участникам и нажмите кнопку ниже, когда все будут готовы.
+                  </Text>
+                  <Space size="middle" style={{ marginTop: 12 }}>
+                    <Button
+                      icon={<CopyOutlined />}
+                      onClick={() => {
+                        if (!id) return;
+                        const link = `${window.location.origin}/retros/${id}`;
+                        navigator.clipboard?.writeText(link).catch(() => {});
+                        alert('Ссылка скопирована: ' + link);
+                      }}
+                    >
+                      Скопировать ссылку
+                    </Button>
+                    <Button
+                      type="primary"
+                      size="large"
+                      icon={<PlayCircleOutlined />}
+                      onClick={() => onStageChange('ideation')}
+                    >
+                      Начать этап генерации идей
+                    </Button>
+                  </Space>
+                </div>
 
                 <Board
                   columns={retro.columns}
@@ -316,7 +308,7 @@ export default function RetroPage() {
                   onConnectionStart={onConnectionStart}
                   onConnectionEnd={onConnectionEnd}
                   selectedForConnection={connectionSourceId}
-                  onToggleRcaCard={(retro.status === 'voting' || retro.status === 'rca_phase') ? onToggleRcaCard : undefined}
+                  onToggleRcaCard={(retro.status === 'linking' || retro.status === 'rca_phase') ? onToggleRcaCard : undefined}
                 />
                 {(retro.status === 'analysis' || retro.status === 'completed') && (
                   <div style={{ marginTop: 24 }}>
@@ -347,7 +339,6 @@ export default function RetroPage() {
           onTimerEnd={onTimerEnd}
           onExtendTimer={() => setTimerSeconds((s) => s + 5 * 60)}
           onStageChange={onStageChange}
-          isFacilitator={!!isFacilitator}
         />
       )}
     </Layout>

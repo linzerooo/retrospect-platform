@@ -180,7 +180,7 @@ Real-time функциональность платформы строится �
 | Поле | Тип | Обязательный | Описание |
 |------|-----|--------------|----------|
 | `retroId` | `string` | да | ID ретроспективы |
-| `stage` | `string` | да | Один из: `created` \| `ideation` \| `linking` \| `voting` \| `analysis` \| `completed` |
+| `stage` | `string` | да | Один из: `created` \| `ideation` \| `linking` \| `rca_phase` \| `analysis` \| `completed` |
 
 **Когда происходит:** фасилитатор переключил этап ретроспективы (например с ideation на linking).
 

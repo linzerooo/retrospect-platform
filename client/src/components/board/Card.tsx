@@ -25,7 +25,7 @@ export interface CardProps {
   linkingMode?: boolean;
   selected?: boolean;
   onConnectionClick?: () => void;
-  /** Переключить отбор карточки для RCA (этапы голосования / RCA) */
+  /** Переключить отбор карточки для RCA */
   onToggleRca?: () => void;
 }
 
@@ -164,7 +164,7 @@ const Card: React.FC<CardProps> = ({
                   onToggleRca();
                 }}
               >
-                {card.selectedForRca ? 'Убрать из RCA' : 'В RCA (макс. 2)'}
+                {card.selectedForRca ? 'Убрать из RCA' : 'Запустить RCA от этой карточки'}
               </Button>
             </div>
           )}

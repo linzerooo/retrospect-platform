@@ -3,6 +3,16 @@ const mongoose = require('mongoose');
 const analyticsService = require('../services/analyticsService');
 const { getDefaultColumnsForTemplate } = require('../utils/templateColumns');
 
+function getDefaultCategories() {
+  return [
+    { id: new mongoose.Types.ObjectId().toString(), name: 'Люди', color: '#FF6B6B', prompts: [], orderIndex: 0, isDefault: true },
+    { id: new mongoose.Types.ObjectId().toString(), name: 'Процессы', color: '#4A90E2', prompts: [], orderIndex: 1, isDefault: true },
+    { id: new mongoose.Types.ObjectId().toString(), name: 'Инструменты', color: '#50E3C2', prompts: [], orderIndex: 2, isDefault: true },
+    { id: new mongoose.Types.ObjectId().toString(), name: 'Технологии', color: '#F5A623', prompts: [], orderIndex: 3, isDefault: true },
+    { id: new mongoose.Types.ObjectId().toString(), name: 'Другое', color: '#8C8C8C', prompts: [], orderIndex: 4, isDefault: true },
+  ];
+}
+
 async function getTeamAndRetro(teamId, retroId, userId) {
   const team = await Team.findById(teamId);
   if (!team) return { team: null, retro: null, allowed: false };
@@ -56,6 +66,7 @@ async function create(req, res) {
       createdBy: req.user.id,
       settings: settings || {},
       columns,
+      categories: getDefaultCategories(),
     });
     return res.status(201).json(retro);
   } catch (err) {
@@ -86,6 +97,9 @@ async function getById(req, res) {
     const data = retro.toObject ? retro.toObject() : retro;
     if (!data.columns || data.columns.length === 0) {
       data.columns = getDefaultColumnsForTemplate(data.template || 'starfish');
+    }
+    if (!Array.isArray(data.categories) || data.categories.length === 0) {
+      data.categories = getDefaultCategories();
     }
     return res.status(200).json(data);
   } catch (err) {

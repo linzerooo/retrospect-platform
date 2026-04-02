@@ -4,7 +4,6 @@ export type RetroStatus =
   | 'created'
   | 'ideation'
   | 'linking'
-  | 'voting'
   | 'rca_phase'
   | 'analysis'
   | 'completed';
@@ -30,7 +29,7 @@ export interface RetroCard {
   votes: number;
   voters: string[];
   createdAt: string;
-  /** До 2 карточек на ретро для фазы RCA */
+  /** Выбрана как корневая карточка для RCA (одна на ретро) */
   selectedForRca?: boolean;
 }
 
@@ -65,6 +64,15 @@ export interface RootCause {
   votes: number;
   impactScore: number;
   rank: number;
+}
+
+export interface RcaCategory {
+  id: string;
+  name: string;
+  color: string;
+  prompts: string[];
+  orderIndex: number;
+  isDefault?: boolean;
 }
 
 export interface User {
@@ -111,6 +119,7 @@ export interface Retrospective {
   createdBy?: string;
   columns: RetroColumn[];
   cards: RetroCard[];
+  categories?: RcaCategory[];
   graph: GraphData;
   actionItems: ActionItem[];
   settings?: {
@@ -170,6 +179,7 @@ export interface RcaCause {
   depth?: number;
   authorId?: string;
   position: { x: number; y: number };
+  categoryIds?: string[];
   processArea?: string;
   causeType?: string;
   voteSummary?: { up: number; down: number; byUser: Record<string, 1 | -1> };
@@ -210,5 +220,6 @@ export interface RcaProblemPayload {
 
 export interface RcaProblemsResponse {
   problems: RcaProblemPayload[];
+  categories?: RcaCategory[];
   voteSettings: { maxVotesPerUser: number; userVotesUsed: number };
 }
