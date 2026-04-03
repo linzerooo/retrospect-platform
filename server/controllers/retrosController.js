@@ -368,9 +368,11 @@ async function addAction(req, res) {
     if (!allowed) {
       return res.status(403).json({ message: 'Access denied', errors: [] });
     }
+    const normalizedAssignedTo =
+      assignedTo === '' || assignedTo === null || assignedTo === undefined ? undefined : assignedTo;
     retro.actionItems.push({
       text: text.trim(),
-      assignedTo: assignedTo || undefined,
+      assignedTo: normalizedAssignedTo,
       dueDate: dueDate ? new Date(dueDate) : undefined,
       linkedCardIds: linkedCardIds || [],
     });
@@ -398,7 +400,10 @@ async function updateAction(req, res) {
       return res.status(404).json({ message: 'Action item not found', errors: [] });
     }
     if (text != null) action.text = text.trim();
-    if (assignedTo != null) action.assignedTo = assignedTo;
+    if (assignedTo !== undefined) {
+      action.assignedTo =
+        assignedTo === '' || assignedTo === null ? undefined : assignedTo;
+    }
     if (dueDate != null) action.dueDate = new Date(dueDate);
     if (status != null) action.status = status;
     action.updatedAt = new Date();

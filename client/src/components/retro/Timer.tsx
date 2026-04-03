@@ -8,9 +8,10 @@ export interface TimerProps {
   label?: string;
   onEnd?: () => void;
   running: boolean;
+  compact?: boolean;
 }
 
-const Timer: React.FC<TimerProps> = ({ remainingSeconds: initial, label, onEnd, running }) => {
+const Timer: React.FC<TimerProps> = ({ remainingSeconds: initial, label, onEnd, running, compact = false }) => {
   const [seconds, setSeconds] = useState(initial);
 
   useEffect(() => {
@@ -35,6 +36,16 @@ const Timer: React.FC<TimerProps> = ({ remainingSeconds: initial, label, onEnd, 
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   const str = `${m}:${s.toString().padStart(2, '0')}`;
+
+  if (compact) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '-3px 10px', border: '1px solid #f0f0f0', borderRadius: 8, background: '#fff' }}>
+        <Text type="secondary" style={{ fontSize: 12 }}>{label ?? 'Таймер'}</Text>
+        <Text strong style={{ fontSize: 16 }}>{str}</Text>
+        {seconds <= 0 && <Text type="danger">Время вышло</Text>}
+      </div>
+    );
+  }
 
   return (
     <Card size="small" title={label ?? 'Таймер'}>

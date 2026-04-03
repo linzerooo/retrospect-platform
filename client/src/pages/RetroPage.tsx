@@ -3,10 +3,10 @@ import { useParams } from 'react-router-dom';
 import { Layout, Steps, Typography, Button, Space } from 'antd';
 import { CopyOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import Board from '../components/board/Board';
-import GraphView from '../components/graph/GraphView';
 import Sidebar from '../components/retro/Sidebar';
 import ConnectionCreator from '../components/retro/ConnectionCreator';
 import RCAWorkspace from '../components/rca/RCAWorkspace';
+import CompletedWorkspace from '../components/completed/CompletedWorkspace';
 import type { Retrospective, RootCause } from '../types';
 import { useAppDispatch, useAppSelector } from '../hooks/redux';
 import {
@@ -14,6 +14,7 @@ import {
   selectRetroCards,
   selectRetroEdges,
   selectRetroActionItems,
+  selectRetroParticipants,
   selectRetroLoading,
   selectIdeationTimerMinutes,
   selectCardToOpenInEditMode,
@@ -51,7 +52,6 @@ const STAGE_STEPS = [
   { key: 'ideation', title: 'Идеи' },
   { key: 'linking', title: 'Связи' },
   { key: 'rca_phase', title: 'RCA' },
-  { key: 'analysis', title: 'Анализ' },
   { key: 'completed', title: 'Завершена' },
 ];
 
@@ -62,6 +62,7 @@ export default function RetroPage() {
   const cards = useAppSelector(selectRetroCards);
   const edges = useAppSelector(selectRetroEdges);
   const actionItems = useAppSelector(selectRetroActionItems);
+  const participants = useAppSelector(selectRetroParticipants);
   const loading = useAppSelector(selectRetroLoading);
   const rootCauses = useAppSelector(selectRootCauses);
   const user = useAppSelector(selectUser);
@@ -136,7 +137,6 @@ export default function RetroPage() {
 
   const currentStepIndex = Math.max(0, STAGE_STEPS.findIndex((s) => s.key === retro?.status));
   const maxVotes = retro ? retro.settings?.maxVotesPerUser ?? 5 : 5;
-  const topCards = retro ? [...retro.cards].sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0)).slice(0, 10) : [];
   const cardTextById: Record<string, string> = {};
   (retro?.cards ?? []).forEach((c) => {
     cardTextById[c._id] = c.text;
@@ -186,16 +186,12 @@ export default function RetroPage() {
     setConnectionSourceId(null);
   };
 
-  const onCreateActionItem = async (cardId: string) => {
+  const onActionUpdate = async (
+    actionId: string,
+    patch: { status?: import('../types').ActionItem['status']; text?: string; assignedTo?: string; dueDate?: string }
+  ) => {
     if (!id) return;
-    const text = window.prompt('Текст задачи');
-    if (!text?.trim()) return;
-    await dispatch(addActionItem({ retroId: id, text: text.trim(), linkedCardIds: [cardId] }));
-  };
-
-  const onActionStatusChange = (actionId: string, status: import('../types').ActionItem['status']) => {
-    if (!id) return;
-    dispatch(updateActionItem({ retroId: id, actionId, status }));
+    await dispatch(updateActionItem({ retroId: id, actionId, ...patch }));
   };
 
   const onStageChange = (stage: string) => {
@@ -225,11 +221,39 @@ export default function RetroPage() {
           <>
             <Title level={2}>{retro.title}</Title>
             {retro.description && <Text type="secondary">{retro.description}</Text>}
-            <Steps current={currentStepIndex} size="small" style={{ margin: '8px 0 16px' }}>
-              {STAGE_STEPS.map((s) => (
-                <Steps.Step key={s.key} title={s.title} />
-              ))}
-            </Steps>
+            <div
+              style={{
+                marginTop: 12,
+                marginBottom: 16,
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ flex: '1 1 640px' }}>
+                <Steps
+                  current={currentStepIndex}
+                  size="small"
+                  onChange={(nextIdx) => {
+                    if (nextIdx === currentStepIndex) return;
+                    const nextStage = STAGE_STEPS[nextIdx]?.key;
+                    if (!nextStage) return;
+                    onStageChange(nextStage);
+                  }}
+                >
+                  {STAGE_STEPS.map((s) => (
+                    <Steps.Step key={s.key} title={s.title} />
+                  ))}
+                </Steps>
+              </div>
+              <Sidebar
+                timerSeconds={timerSeconds}
+                timerRunning={timerRunning}
+                onTimerEnd={onTimerEnd}
+              />
+            </div>
 
             {isCreatedStage ? (
               <>
@@ -290,57 +314,45 @@ export default function RetroPage() {
                   onCancel={onConnectionCancel}
                 />
                 {retro.status === 'rca_phase' && id && <RCAWorkspace retroId={id} />}
-                <Board
-                  columns={retro.columns}
-                  cards={retro.cards}
-                  stage={retro.status}
-                  maxVotesPerUser={maxVotes}
-                  userVotesUsed={userVotesUsed}
-                  currentUserId={userId}
-                  isFacilitator={!!isFacilitator}
-                  cardToOpenInEditMode={cardToOpenInEditMode}
-                  onVote={onVote}
-                  onCardUpdate={onCardUpdate}
-                  onCardDelete={onCardDelete}
-                  onAddCard={onAddCard}
-                  onCardEditEnd={() => dispatch(setCardToOpenInEditMode(null))}
-                  linkingMode={retro.status === 'linking'}
-                  onConnectionStart={onConnectionStart}
-                  onConnectionEnd={onConnectionEnd}
-                  selectedForConnection={connectionSourceId}
-                  onToggleRcaCard={(retro.status === 'linking' || retro.status === 'rca_phase') ? onToggleRcaCard : undefined}
-                />
-                {(retro.status === 'analysis' || retro.status === 'completed') && (
-                  <div style={{ marginTop: 24 }}>
-                    <Text strong>Граф связей</Text>
-                    <GraphView graph={retro.graph} cards={retro.cards} rootCauses={rootCauses as RootCause[]} />
-                  </div>
+                {retro.status !== 'completed' && (
+                  <Board
+                    columns={retro.columns}
+                    cards={retro.cards}
+                    stage={retro.status}
+                    maxVotesPerUser={maxVotes}
+                    userVotesUsed={userVotesUsed}
+                    currentUserId={userId}
+                    isFacilitator={!!isFacilitator}
+                    cardToOpenInEditMode={cardToOpenInEditMode}
+                    onVote={onVote}
+                    onCardUpdate={onCardUpdate}
+                    onCardDelete={onCardDelete}
+                    onAddCard={onAddCard}
+                    onCardEditEnd={() => dispatch(setCardToOpenInEditMode(null))}
+                    linkingMode={retro.status === 'linking'}
+                    onConnectionStart={onConnectionStart}
+                    onConnectionEnd={onConnectionEnd}
+                    selectedForConnection={connectionSourceId}
+                    onToggleRcaCard={(retro.status === 'linking' || retro.status === 'rca_phase') ? onToggleRcaCard : undefined}
+                  />
+                )}
+                {retro.status === 'completed' && id && (
+                  <CompletedWorkspace
+                    retroId={id}
+                    rootCauses={rootCauses as RootCause[]}
+                    actionItems={retro.actionItems}
+                    participants={participants}
+                    onAddActionItem={async ({ text, linkedCardIds, assignedTo }) => {
+                      await dispatch(addActionItem({ retroId: id, text, linkedCardIds, assignedTo }));
+                    }}
+                    onUpdateActionItem={onActionUpdate}
+                  />
                 )}
               </>
             )}
           </>
         )}
       </Content>
-      {retro && (
-        <Sidebar
-          stage={retro.status}
-          topCards={topCards}
-          remainingVotes={maxVotes - userVotesUsed}
-          maxVotes={maxVotes}
-          onVote={onVote}
-          votedCardIds={votedCardIds}
-          rootCauses={rootCauses}
-          cardTextById={cardTextById}
-          onCreateActionItem={onCreateActionItem}
-          actionItems={retro.actionItems}
-          onActionStatusChange={onActionStatusChange}
-          timerSeconds={timerSeconds}
-          timerRunning={timerRunning}
-          onTimerEnd={onTimerEnd}
-          onExtendTimer={() => setTimerSeconds((s) => s + 5 * 60)}
-          onStageChange={onStageChange}
-        />
-      )}
     </Layout>
   );
 }

@@ -241,7 +241,7 @@ export const addActionItem = createAsyncThunk<
 
 export const updateActionItem = createAsyncThunk<
   Retrospective,
-  { retroId: string; actionId: string; status: ActionItem['status']; text?: string },
+  { retroId: string; actionId: string; status?: ActionItem['status']; text?: string; assignedTo?: string; dueDate?: string },
   { rejectValue: string }
 >('retro/updateActionItem', async ({ retroId, actionId, ...body }, { rejectWithValue }) => {
   try {
