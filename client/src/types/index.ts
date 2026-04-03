@@ -223,3 +223,20 @@ export interface RcaProblemsResponse {
   categories?: RcaCategory[];
   voteSettings: { maxVotesPerUser: number; userVotesUsed: number };
 }
+
+export interface RcaSuggestion {
+  _id?: string;
+  title: string;
+  solutionType: 'process_change' | 'technical_change' | 'people_or_communication_change';
+  rationale: string;
+  expectedImpact: 'low' | 'medium' | 'high';
+  risks: string[];
+  firstStep: string;
+  whyNotChosen: string[];
+}
+
+export interface RcaSuggestionsResponse {
+  suggestionSetId?: string;
+  focusCauseChain: string[];
+  suggestions: RcaSuggestion[];
+}

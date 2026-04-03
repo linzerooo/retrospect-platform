@@ -115,6 +115,13 @@ cd client && npm run dev
 ### `server/.env.example`
 
 - `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN`.
+- Для AI-подсказок RCA также поддерживаются:
+  - `AI_API_KEY` — ключ провайдера LLM (обязательно для AI endpoint)
+  - `AI_PROVIDER` — `chad` для Chad API (опционально; авто-определяется по ключу/URL)
+  - `AI_MODEL` — модель (по умолчанию `deepseki`)
+  - `AI_TIMEOUT_MS` — таймаут запроса к AI в миллисекундах (по умолчанию `90000`)
+  - `AI_BASE_URL` — базовый URL OpenAI-compatible API (опционально)
+    - для Chad удобно: `https://ask.chadgpt.ru/api/public` (модель берётся из `AI_MODEL`)
 
 ### `client/package.json`
 
@@ -136,3 +143,36 @@ cd client && npm run dev
 3. Подключить слайсы Redux на клиенте в `client/src/store/`.
 4. Расширить Socket.io-события в `server/socket/` и использовать их в `client` через `useSocket` или сервис.
 5. Реализовать графовый анализ и геймификацию в `server/services/`.
+
+## AI-подсказки для RCA
+
+Добавлен endpoint:
+
+- `POST /api/retros/:id/rca/suggestions`
+
+Пример запроса:
+
+```json
+{
+  "focusCauseChain": ["problem-<problemCardId>", "<causeId-1>", "<focusCauseId>"]
+}
+```
+
+Пример ответа:
+
+```json
+{
+  "focusCauseChain": ["problem-abc", "cause-1", "cause-2"],
+  "suggestions": [
+    {
+      "title": "Усилить DoD для PR",
+      "solutionType": "process_change",
+      "rationale": "Уменьшает долю дефектов на поздней стадии",
+      "expectedImpact": "medium",
+      "risks": ["Дополнительная нагрузка на ревью"],
+      "firstStep": "Согласовать 5 обязательных пунктов DoD и применить на следующем спринте",
+      "whyNotChosen": ["Требует времени на адаптацию", "Нужна дисциплина команды"]
+    }
+  ]
+}
+```

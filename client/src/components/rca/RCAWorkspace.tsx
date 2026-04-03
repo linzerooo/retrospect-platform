@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Space, Typography, Alert, Row, Col } from 'antd';
+import { Button, Space, Typography, Alert, Row, Col, Card as AntCard, Tag } from 'antd';
 import { PlusOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { selectUser } from '../../store/slices/authSlice';
@@ -11,7 +11,8 @@ import RcaVotingPanel from './RcaVotingPanel';
 import IdeaList from './IdeaList';
 import CategoryFilter from './CategoryFilter';
 import CategoryManager from './CategoryManager';
-import type { RcaCause } from '../../types';
+import type { RcaCause, RcaSuggestion } from '../../types';
+import { addActionItem } from '../../store/slices/retroSlice';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -30,6 +31,10 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
   const [selectedCauseId, setSelectedCauseId] = useState<string | null>(null);
   const [categoryFilterIds, setCategoryFilterIds] = useState<string[]>([]);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [aiSuggestionsByCauseId, setAiSuggestionsByCauseId] = useState<Record<string, RcaSuggestion[]>>({});
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiActionLoadingKey, setAiActionLoadingKey] = useState<string | null>(null);
 
   useEffect(() => {
     dispatch(fetchRcaProblems(retroId));
@@ -43,6 +48,7 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
 
   const selectedCause: RcaCause | null =
     active && selectedCauseId ? active.causes.find((c) => c._id === selectedCauseId) ?? null : null;
+  const selectedCauseSuggestions = selectedCause ? aiSuggestionsByCauseId[selectedCause._id] ?? null : null;
 
   const visibleCauses =
     active?.causes.filter((c) => {
@@ -93,6 +99,61 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
 
   const maxV = voteSettings?.maxVotesPerUser ?? 5;
   const usedV = voteSettings?.userVotesUsed ?? 0;
+
+  useEffect(() => {
+    if (!selectedCause) return;
+    if (aiSuggestionsByCauseId[selectedCause._id]) return;
+    rcaApi
+      .getLatestCauseSuggestions(retroId, selectedCause._id)
+      .then((res) => {
+        if (res?.suggestions?.length) {
+          setAiSuggestionsByCauseId((prev) => ({
+            ...prev,
+            [selectedCause._id]: res.suggestions,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [selectedCause, retroId, aiSuggestionsByCauseId]);
+
+  const buildChainToCause = useCallback(
+    (focusCauseId: string): string[] => {
+      if (!active) return [focusCauseId];
+      const rootId = `problem-${active.card._id}`;
+      const graph = new Map<string, Set<string>>();
+      const add = (a: string, b: string) => {
+        if (!graph.has(a)) graph.set(a, new Set());
+        graph.get(a)?.add(b);
+      };
+      (active.links || []).forEach((l) => {
+        add(l.fromCauseId, l.toCauseId);
+        add(l.toCauseId, l.fromCauseId);
+      });
+      const q = [rootId];
+      const prev = new Map<string, string | null>([[rootId, null]]);
+      while (q.length) {
+        const cur = q.shift() as string;
+        if (cur === focusCauseId) break;
+        const next = graph.get(cur);
+        if (!next) continue;
+        next.forEach((node) => {
+          if (!prev.has(node)) {
+            prev.set(node, cur);
+            q.push(node);
+          }
+        });
+      }
+      if (!prev.has(focusCauseId)) return [rootId, focusCauseId];
+      const path: string[] = [];
+      let cur: string | null = focusCauseId;
+      while (cur != null) {
+        path.push(cur);
+        cur = prev.get(cur) ?? null;
+      }
+      return path.reverse();
+    },
+    [active]
+  );
 
   if (problems.length === 0) {
     return (
@@ -210,6 +271,97 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
                 >
                   Добавить идею
                 </Button>
+              </div>
+              <div style={{ padding: 12, background: '#fafafa', borderRadius: 8, marginBottom: 16 }}>
+                <Title level={5}>AI-рекомендации</Title>
+                {aiError && <Alert type="error" showIcon message={aiError} style={{ marginBottom: 8 }} />}
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={aiLoading}
+                  disabled={!selectedCause}
+                  onClick={async () => {
+                    if (!selectedCause) return;
+                    setAiError(null);
+                    setAiLoading(true);
+                    try {
+                      const chain = buildChainToCause(selectedCause._id);
+                      const res = await rcaApi.getCauseSuggestions(retroId, chain);
+                      setAiSuggestionsByCauseId((prev) => ({
+                        ...prev,
+                        [selectedCause._id]: res?.suggestions ?? [],
+                      }));
+                    } catch (e) {
+                      setAiError(e instanceof Error ? e.message : 'Не удалось получить рекомендации');
+                    } finally {
+                      setAiLoading(false);
+                    }
+                  }}
+                >
+                  AI: предложить 3 решения
+                </Button>
+                {!selectedCause && (
+                  <div style={{ marginTop: 8 }}>
+                    <Text type="secondary">Выберите причину на графе</Text>
+                  </div>
+                )}
+                {selectedCause && selectedCauseSuggestions && (
+                  <Space direction="vertical" style={{ width: '100%', marginTop: 10 }}>
+                    {selectedCauseSuggestions.map((s, idx) => (
+                      <AntCard key={`${s.title}-${idx}`} size="small" style={{ borderRadius: 8 }}>
+                        <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                          <Text strong>{s.title}</Text>
+                          <Space size={6} wrap>
+                            <Tag>{s.solutionType}</Tag>
+                            <Tag color="blue">Impact: {s.expectedImpact}</Tag>
+                          </Space>
+                          <Text>{s.rationale}</Text>
+                          <Text type="secondary">Первый шаг: {s.firstStep}</Text>
+                          <Space>
+                            <Button
+                              size="small"
+                              loading={aiActionLoadingKey === `idea-${idx}`}
+                              onClick={async () => {
+                                if (!selectedCause) return;
+                                setAiActionLoadingKey(`idea-${idx}`);
+                                try {
+                                  const ideaText = `${s.title}. ${s.rationale} Первый шаг: ${s.firstStep}`;
+                                  await rcaApi.createRcaIdea(retroId, selectedCause._id, ideaText);
+                                } finally {
+                                  setAiActionLoadingKey(null);
+                                }
+                              }}
+                            >
+                              Добавить в идеи
+                            </Button>
+                            <Button
+                              size="small"
+                              loading={aiActionLoadingKey === `action-${idx}`}
+                              onClick={async () => {
+                                if (!active) return;
+                                setAiActionLoadingKey(`action-${idx}`);
+                                try {
+                                  const actionText = `[AI] ${s.title}: ${s.firstStep}`;
+                                  await dispatch(
+                                    addActionItem({
+                                      retroId,
+                                      text: actionText,
+                                      linkedCardIds: [active.card._id],
+                                    })
+                                  );
+                                } finally {
+                                  setAiActionLoadingKey(null);
+                                }
+                              }}
+                            >
+                              Добавить в action item
+                            </Button>
+                          </Space>
+                        </Space>
+                      </AntCard>
+                    ))}
+                  </Space>
+                )}
               </div>
               <div style={{ padding: 12, background: '#fafafa', borderRadius: 8 }}>
                 <Title level={5}>Все идеи</Title>

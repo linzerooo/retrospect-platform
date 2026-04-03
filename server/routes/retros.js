@@ -49,5 +49,7 @@ router.delete('/:id/rca/cause-links/:linkId', rcaController.deleteCauseLink);
 router.post('/:id/rca/cause-votes', rcaController.setCauseVote);
 router.post('/:id/rca/ideas', rcaController.createIdea);
 router.put('/:id/rca/ideas/:ideaId', rcaController.updateIdea);
+router.post('/:id/rca/suggestions', rcaController.getAiSuggestions);
+router.get('/:id/rca/suggestions/:causeId', rcaController.getLatestAiSuggestions);
 
 module.exports = router;

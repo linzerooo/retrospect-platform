@@ -1,5 +1,13 @@
 import { api } from './api';
-import type { RcaCause, RcaCauseLink, RcaIdea, RcaProblemsResponse, RcaIdeaStatus, RcaCategory } from '../types';
+import type {
+  RcaCause,
+  RcaCauseLink,
+  RcaIdea,
+  RcaProblemsResponse,
+  RcaIdeaStatus,
+  RcaCategory,
+  RcaSuggestionsResponse,
+} from '../types';
 
 export async function fetchRcaProblems(retroId: string) {
   return api.get<RcaProblemsResponse>(`/retros/${retroId}/rca/problems`);
@@ -79,4 +87,12 @@ export async function updateCategory(
 
 export async function deleteCategory(retroId: string, categoryId: string) {
   return api.delete<{ ok: boolean }>(`/retros/${retroId}/categories/${categoryId}`);
+}
+
+export async function getCauseSuggestions(retroId: string, focusCauseChain: string[]) {
+  return api.post<RcaSuggestionsResponse>(`/retros/${retroId}/rca/suggestions`, { focusCauseChain });
+}
+
+export async function getLatestCauseSuggestions(retroId: string, causeId: string) {
+  return api.get<RcaSuggestionsResponse>(`/retros/${retroId}/rca/suggestions/${causeId}`);
 }

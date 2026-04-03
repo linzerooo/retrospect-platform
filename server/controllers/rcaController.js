@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
-const { Retrospective, Team, Cause, CauseLink, CauseVote, RcaIdea } = require('../models');
+const { Retrospective, Team, Cause, CauseLink, CauseVote, RcaIdea, RcaSuggestion } = require('../models');
+const { requestSuggestions } = require('../services/rcaSuggestionService');
 
 function roomName(retroId) {
   return `retro:${retroId}`;
@@ -85,6 +86,64 @@ function isProblemNodeId(value) {
 
 function problemNodeId(problemCardId) {
   return `problem-${String(problemCardId)}`;
+}
+
+function normalizeSuggestionDoc(doc) {
+  return {
+    suggestionSetId: doc._id.toString(),
+    focusCauseChain: Array.isArray(doc.focusCauseChain) ? doc.focusCauseChain : [],
+    suggestions: (doc.suggestions || []).map((s) => ({
+      _id: s._id?.toString?.() || undefined,
+      title: String(s.title || ''),
+      solutionType: String(s.solutionType || ''),
+      rationale: String(s.rationale || ''),
+      expectedImpact: String(s.expectedImpact || ''),
+      risks: Array.isArray(s.risks) ? s.risks : [],
+      firstStep: String(s.firstStep || ''),
+      whyNotChosen: Array.isArray(s.whyNotChosen) ? s.whyNotChosen : [],
+    })),
+  };
+}
+
+function buildUndirectedGraph(links) {
+  const g = new Map();
+  const add = (a, b) => {
+    if (!g.has(a)) g.set(a, new Set());
+    g.get(a).add(b);
+  };
+  (links || []).forEach((l) => {
+    const from = String(l.fromCauseId);
+    const to = String(l.toCauseId);
+    add(from, to);
+    add(to, from);
+  });
+  return g;
+}
+
+function shortestPath(links, startId, targetId) {
+  const graph = buildUndirectedGraph(links);
+  const q = [startId];
+  const prev = new Map([[startId, null]]);
+  while (q.length) {
+    const cur = q.shift();
+    if (cur === targetId) break;
+    const next = graph.get(cur);
+    if (!next) continue;
+    next.forEach((node) => {
+      if (!prev.has(node)) {
+        prev.set(node, cur);
+        q.push(node);
+      }
+    });
+  }
+  if (!prev.has(targetId)) return [];
+  const path = [];
+  let cur = targetId;
+  while (cur != null) {
+    path.push(cur);
+    cur = prev.get(cur);
+  }
+  return path.reverse();
 }
 
 /** POST /retros/:id/rca/select-problems */
@@ -640,6 +699,146 @@ async function setCauseCategories(req, res) {
   }
 }
 
+/** POST /retros/:id/rca/suggestions */
+async function getAiSuggestions(req, res) {
+  try {
+    const { id } = req.params;
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+
+    const rawChain = Array.isArray(req.body?.focusCauseChain) ? req.body.focusCauseChain.map((x) => String(x)) : [];
+    if (rawChain.length === 0) {
+      return res.status(400).json({ message: 'focusCauseChain must be a non-empty string[]', errors: [] });
+    }
+
+    const focusCauseId = rawChain[rawChain.length - 1];
+    if (!mongoose.Types.ObjectId.isValid(focusCauseId)) {
+      return res.status(400).json({ message: 'focusCauseChain last item must be cause id', errors: [] });
+    }
+
+    const focusCause = await Cause.findOne({ _id: focusCauseId, retrospectiveId: retro._id }).lean();
+    if (!focusCause) {
+      return res.status(400).json({ message: 'focusCauseId does not belong to this retrospective', errors: [] });
+    }
+
+    const selectedCards = (retro.cards || []).filter((c) => c.selectedForRca);
+    const problemCard =
+      selectedCards.find((c) => c._id.toString() === focusCause.problemCardId.toString()) ||
+      (retro.cards || []).find((c) => c._id.toString() === focusCause.problemCardId.toString());
+    if (!problemCard) {
+      return res.status(400).json({ message: 'Problem card for focus cause not found', errors: [] });
+    }
+    const rootId = problemNodeId(problemCard._id);
+
+    const causes = await Cause.find({
+      retrospectiveId: retro._id,
+      problemCardId: focusCause.problemCardId,
+    }).lean();
+    const causeIds = causes.map((c) => c._id.toString());
+    const links = await CauseLink.find({
+      retrospectiveId: retro._id,
+      $or: [{ fromCauseId: { $in: [...causeIds, rootId] } }, { toCauseId: { $in: [...causeIds, rootId] } }],
+    }).lean();
+
+    const pathByGraph = shortestPath(links, rootId, focusCauseId);
+    const normalizedChain = rawChain.filter((idVal) => idVal === rootId || causeIds.includes(idVal));
+    const finalChain = pathByGraph.length > 0 ? pathByGraph : normalizedChain;
+
+    const ideas = await RcaIdea.find({
+      retrospectiveId: retro._id,
+      causeId: focusCause._id,
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    const votes = await CauseVote.find({ causeId: focusCause._id }).lean();
+    const voteSummary = votes.reduce(
+      (acc, v) => {
+        if (v.value === 1) acc.up += 1;
+        else if (v.value === -1) acc.down += 1;
+        return acc;
+      },
+      { up: 0, down: 0 }
+    );
+
+    const byId = new Map(causes.map((c) => [c._id.toString(), c]));
+    const chainNodes = finalChain
+      .map((nodeId) => {
+        if (nodeId === rootId) {
+          return { id: nodeId, text: problemCard.text, type: 'problem_root' };
+        }
+        const c = byId.get(nodeId);
+        if (!c) return null;
+        return {
+          id: nodeId,
+          text: c.text,
+          categoryIds: c.categoryIds || [],
+          processArea: c.processArea || 'other',
+          causeType: c.causeType || 'other',
+        };
+      })
+      .filter(Boolean);
+
+    const categoriesById = new Map((retro.categories || []).map((c) => [String(c.id), c]));
+    const focusCategoryNames = (focusCause.categoryIds || [])
+      .map((catId) => categoriesById.get(String(catId))?.name)
+      .filter(Boolean);
+
+    const aiPayload = {
+      retrospectiveTitle: retro.title,
+      focusCauseChain: finalChain,
+      mainProblem: { id: problemCard._id.toString(), text: problemCard.text },
+      focusCause: {
+        id: focusCauseId,
+        text: focusCause.text,
+        categories: focusCategoryNames,
+        votes: voteSummary,
+      },
+      chainNodes,
+      existingIdeasForFocusCause: ideas.map((x) => ({ text: x.text, status: x.status })),
+    };
+
+    const suggestions = await requestSuggestions(aiPayload);
+    const saved = await RcaSuggestion.create({
+      retrospectiveId: retro._id,
+      causeId: focusCause._id,
+      focusCauseChain: finalChain,
+      suggestions,
+      provider: process.env.AI_PROVIDER || (String(process.env.AI_API_KEY || '').startsWith('chad-') ? 'chad' : 'openai'),
+      model: process.env.AI_MODEL || 'deepseki',
+      authorId: req.user?.id,
+    });
+    return res.status(200).json(normalizeSuggestionDoc(saved));
+  } catch (err) {
+    return res.status(502).json({ message: err.message || 'AI suggestion failed', errors: [] });
+  }
+}
+
+/** GET /retros/:id/rca/suggestions/:causeId */
+async function getLatestAiSuggestions(req, res) {
+  try {
+    const { id, causeId } = req.params;
+    const retro = await ensureRetroMember(req, res, id);
+    if (!retro) return;
+    if (!mongoose.Types.ObjectId.isValid(causeId)) {
+      return res.status(400).json({ message: 'Invalid cause id', errors: [] });
+    }
+    const cause = await Cause.findOne({ _id: causeId, retrospectiveId: retro._id }).lean();
+    if (!cause) {
+      return res.status(404).json({ message: 'Cause not found', errors: [] });
+    }
+    const latest = await RcaSuggestion.findOne({
+      retrospectiveId: retro._id,
+      causeId: cause._id,
+    }).sort({ createdAt: -1 });
+    if (!latest) {
+      return res.status(200).json({ focusCauseChain: [], suggestions: [] });
+    }
+    return res.status(200).json(normalizeSuggestionDoc(latest));
+  } catch (err) {
+    return res.status(500).json({ message: err.message || 'Server error', errors: [] });
+  }
+}
+
 /** PATCH toggle selectedForRca on a card (single selected card) — any member */
 async function toggleCardRcaSelection(req, res) {
   try {
@@ -704,4 +903,6 @@ module.exports = {
   createIdea,
   updateIdea,
   toggleCardRcaSelection,
+  getAiSuggestions,
+  getLatestAiSuggestions,
 };

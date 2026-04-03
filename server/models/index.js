@@ -8,6 +8,7 @@ const Cause = require('./Cause');
 const CauseLink = require('./CauseLink');
 const CauseVote = require('./CauseVote');
 const RcaIdea = require('./RcaIdea');
+const RcaSuggestion = require('./RcaSuggestion');
 
 module.exports = {
   User,
@@ -20,4 +21,5 @@ module.exports = {
   CauseLink,
   CauseVote,
   RcaIdea,
+  RcaSuggestion,
 };
