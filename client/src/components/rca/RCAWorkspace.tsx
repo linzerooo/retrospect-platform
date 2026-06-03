@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Space, Typography, Alert, Row, Col, Card as AntCard, Tag } from 'antd';
+import { Button, Space, Typography, Alert, Row, Col, Card as AntCard, Tag, Modal, Input } from 'antd';
 import { PlusOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { selectUser } from '../../store/slices/authSlice';
@@ -35,6 +35,11 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiActionLoadingKey, setAiActionLoadingKey] = useState<string | null>(null);
+
+  const [addCauseModalOpen, setAddCauseModalOpen] = useState(false);
+  const [addCauseText, setAddCauseText] = useState('');
+  const [addIdeaModalOpen, setAddIdeaModalOpen] = useState(false);
+  const [addIdeaText, setAddIdeaText] = useState('');
 
   useEffect(() => {
     dispatch(fetchRcaProblems(retroId));
@@ -72,15 +77,20 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
   }, [selectedCauseId, visibleCauseSet]);
 
   const onAddCause = () => {
-    if (!active) return;
-    const text = window.prompt('Текст новой причины (можно углублять сколько угодно):');
-    if (!text?.trim()) return;
+    setAddCauseText('');
+    setAddCauseModalOpen(true);
+  };
+
+  const handleAddCauseConfirm = () => {
+    if (!active || !addCauseText.trim()) return;
     rcaApi.createCause(retroId, {
       problemCardId: active.card._id,
-      text: text.trim(),
+      text: addCauseText.trim(),
       position: { x: 100 + Math.random() * 160, y: 80 + Math.random() * 160 },
       categoryIds: categoryFilterIds,
     });
+    setAddCauseModalOpen(false);
+    setAddCauseText('');
   };
 
   const onConnectLink = useCallback(
@@ -264,9 +274,8 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
                   size="small"
                   disabled={!selectedCause}
                   onClick={() => {
-                    if (!selectedCause) return;
-                    const t = window.prompt('Текст идеи улучшения');
-                    if (t?.trim()) rcaApi.createRcaIdea(retroId, selectedCause._id, t.trim());
+                    setAddIdeaText('');
+                    setAddIdeaModalOpen(true);
                   }}
                 >
                   Добавить идею
@@ -377,6 +386,47 @@ const RCAWorkspace: React.FC<RCAWorkspaceProps> = ({ retroId }) => {
           )}
         </Row>
       </div>
+      <Modal
+        title="Добавить причину"
+        open={addCauseModalOpen}
+        onOk={handleAddCauseConfirm}
+        onCancel={() => setAddCauseModalOpen(false)}
+        okText="Добавить"
+        cancelText="Отмена"
+        okButtonProps={{ disabled: !addCauseText.trim() }}
+      >
+        <Input.TextArea
+          autoFocus
+          rows={3}
+          placeholder="Текст новой причины (можно углублять сколько угодно)"
+          value={addCauseText}
+          onChange={(e) => setAddCauseText(e.target.value)}
+          onPressEnter={(e) => { if (!e.shiftKey) { e.preventDefault(); handleAddCauseConfirm(); } }}
+        />
+      </Modal>
+      <Modal
+        title="Добавить идею улучшения"
+        open={addIdeaModalOpen}
+        onOk={() => {
+          if (!selectedCause || !addIdeaText.trim()) return;
+          rcaApi.createRcaIdea(retroId, selectedCause._id, addIdeaText.trim());
+          setAddIdeaModalOpen(false);
+          setAddIdeaText('');
+        }}
+        onCancel={() => setAddIdeaModalOpen(false)}
+        okText="Добавить"
+        cancelText="Отмена"
+        okButtonProps={{ disabled: !addIdeaText.trim() }}
+      >
+        <Input.TextArea
+          autoFocus
+          rows={3}
+          placeholder="Текст идеи улучшения"
+          value={addIdeaText}
+          onChange={(e) => setAddIdeaText(e.target.value)}
+          onPressEnter={(e) => { if (!e.shiftKey) { e.preventDefault(); if (selectedCause && addIdeaText.trim()) { rcaApi.createRcaIdea(retroId, selectedCause._id, addIdeaText.trim()); setAddIdeaModalOpen(false); setAddIdeaText(''); } } }}
+        />
+      </Modal>
     </div>
   );
 };
